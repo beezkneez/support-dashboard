@@ -2278,6 +2278,7 @@ app.post('/api/requests/:id/move', requireAdmin, async (req, res) => {
     )).rows[0];
     if (!fr) return res.json({ ok: false, reason: 'Not found' });
     if (fr.status === 'moved') return res.json({ ok: false, reason: 'Already moved.' });
+    if (fr.status === 'done') return res.json({ ok: false, reason: 'Already completed.' });
 
     const cardId = uuidv4();
     await pool.query(
@@ -2309,6 +2310,56 @@ app.post('/api/requests/:id/move', requireAdmin, async (req, res) => {
   }
 });
 
+// Complete (Jud, 2026-12-14): the work is already finished, so close the
+// request in one step. A finished card goes on the dev tracker by itself (or
+// the card it already has is marked done), and the requester hears "done" once,
+// never "moved" first.
+app.post('/api/requests/:id/complete', requireAdmin, async (req, res) => {
+  try {
+    const category = String((req.body || {}).category || '').slice(0, 80);
+    const actorName = req.admin.name || req.admin.email || '';
+    const doneAt = new Date().toISOString();
+    let fr, reason = null;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Locked, so a double tap can't make two cards or tell them twice.
+      fr = (await client.query(
+        `SELECT fr.*, a.api_key AS app_api_key FROM feature_requests fr LEFT JOIN apps a ON a.id = fr.app_id WHERE fr.id=$1 FOR UPDATE OF fr`,
+        [req.params.id]
+      )).rows[0];
+      if (!fr) reason = 'Not found';
+      else if (fr.status === 'done') reason = 'Already completed.';
+      else {
+        const had = await client.query(
+          `UPDATE dev_tracker SET status='done', completed_at=COALESCE(completed_at,$2), completed_by=COALESCE(NULLIF(completed_by,''),$3) WHERE source_request_id=$1 RETURNING id`,
+          [fr.id, doneAt, actorName]);
+        let cardId = had.rows[0] && had.rows[0].id;
+        if (!cardId) {
+          cardId = uuidv4();
+          await client.query(
+            `INSERT INTO dev_tracker (id, source_request_id, title, description, category, status, completed_at, completed_by)
+             VALUES ($1,$2,$3,$4,$5,'done',$6,$7)`,
+            [cardId, fr.id, fr.title, fr.description || '', category, doneAt, actorName]);
+        }
+        await client.query(
+          `UPDATE feature_requests SET status='done', moved_to=$1, moved_at=$2, moved_by=$3, notified=FALSE, notify_error=NULL, updated_at=NOW() WHERE id=$4`,
+          [cardId, doneAt, actorName, fr.id]);
+      }
+      await client.query(reason ? 'ROLLBACK' : 'COMMIT');
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
+    finally { client.release(); }
+    if (reason) return res.json({ ok: false, reason });
+
+    const { notified, notifyError } = await notifySpawn(fr, 'done', doneAt, fr.timeline_note);
+    await pool.query(`UPDATE feature_requests SET notified=$1, notify_error=$2 WHERE id=$3`, [notified, notifyError, fr.id]);
+    res.json({ ok: true, notified, notifyError: notified ? null : notifyError });
+  } catch(e) {
+    console.error('[requests/complete]', e);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+});
+
 // Try again after a failed (or never-attempted) notification. Does not touch
 // dev_tracker or re-run the move -- the card already exists; this only
 // retries telling the spawn.
@@ -2319,9 +2370,9 @@ app.post('/api/requests/:id/retry-notify', requireAdmin, async (req, res) => {
       [req.params.id]
     )).rows[0];
     if (!fr) return res.json({ ok: false, reason: 'Not found' });
-    if (fr.status !== 'moved') return res.json({ ok: false, reason: 'This request has not been moved yet.' });
+    if (fr.status !== 'moved' && fr.status !== 'done') return res.json({ ok: false, reason: 'This request has not been moved or completed yet.' });
 
-    const { notified, notifyError } = await notifySpawn(fr, 'moved', fr.moved_at ? fr.moved_at.toISOString() : new Date().toISOString(), fr.timeline_note);
+    const { notified, notifyError } = await notifySpawn(fr, fr.status, fr.moved_at ? fr.moved_at.toISOString() : new Date().toISOString(), fr.timeline_note);
     await pool.query(`UPDATE feature_requests SET notified=$1, notify_error=$2 WHERE id=$3`, [notified, notifyError, fr.id]);
     res.json({ ok: true, notified, notifyError: notified ? null : notifyError });
   } catch(e) {
@@ -2330,7 +2381,7 @@ app.post('/api/requests/:id/retry-notify', requireAdmin, async (req, res) => {
   }
 });
 
-// Shared by /move, /retry-notify, and the dev-tracker "Mark done" transition.
+// Shared by /move, /complete, /retry-notify, and the dev-tracker "Mark done" transition.
 // Returns what actually happened, not what we hoped would happen -- callers
 // persist this rather than inferring success from "we had enough to try with".
 async function notifySpawn(fr, status, movedAt, timelineNote) {

@@ -92,6 +92,18 @@ const ok = (c, label, detail) => {
   ok(/await notifySpawn\(/.test(hook), "retry reuses the same real-outcome check as the original move");
 }
 
+// ── Complete: one step from request to done ───────────────────────────
+{
+  const i = server.indexOf("app.post('/api/requests/:id/complete'");
+  ok(i >= 0, "found the complete endpoint");
+  ok(/requireAdmin/.test(server.slice(i, i + 70)), "complete requires an authenticated admin");
+  const hook = server.slice(i, server.indexOf("app.post('/api/requests/:id/retry-notify'"));
+  ok(/FOR UPDATE OF fr/.test(hook) && /status === 'done'/.test(hook), "a double tap can't complete it twice");
+  ok(/UPDATE dev_tracker SET status='done'/.test(hook) && /INSERT INTO dev_tracker/.test(hook), "marks its card done, or files a finished one");
+  ok(/await notifySpawn\(fr, 'done'/.test(hook) && !/'moved'/.test(hook), "tells the spawn done, never moved");
+  ok(/onclick="completeRequest\('/.test(html) && /<option value="done">Completed<\/option>/.test(html), "the button, and a Completed filter");
+}
+
 // ── An already-moved request can't be moved twice ─────────────────────
 {
   const i = server.indexOf("app.post('/api/requests/:id/move'");

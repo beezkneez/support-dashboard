@@ -439,6 +439,7 @@
         <select id="reqFilterStatus" onchange="loadRequests()">
           <option value="new" selected>New</option>
           <option value="moved">Moved to Dev Tracker</option>
+          <option value="done">Completed</option>
           <option value="all">All</option>
         </select>
         <input type="text" id="reqSearch" placeholder="Search title, description, requester..." style="flex:1;min-width:200px;" oninput="renderRequestList(filterRequests_())">
@@ -1998,8 +1999,8 @@ function renderRequestList(requests) {
       </div>
       <div class="meta">
         <span>${esc(req.from_name || req.from_email)}</span>
-        <span class="status-badge status-${req.status === 'moved' ? 'resolved' : 'open'}">${req.status === 'moved' ? 'moved' : 'new'}</span>
-        ${req.status === 'moved' && !req.notified ? `<span title="${esc(req.notify_error||'')}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">⚠ Not told</span>` : ''}
+        <span class="status-badge status-${req.status === 'new' ? 'open' : 'resolved'}">${req.status === 'done' ? 'completed' : req.status === 'moved' ? 'moved' : 'new'}</span>
+        ${req.status !== 'new' && !req.notified ? `<span title="${esc(req.notify_error||'')}" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">⚠ Not told</span>` : ''}
         <span>${timeAgo(req.created_at)}</span>
       </div>
     </div>
@@ -2017,14 +2018,15 @@ async function openRequest(id) {
   const req = r.request;
   const msgs = r.messages;
   const notes = r.notes;
-  const alreadyMoved = req.status === 'moved';
+  const isDone = req.status === 'done';
+  const alreadyMoved = req.status === 'moved' || isDone;
   requestReplyName = esc(req.from_name || req.from_email);
 
   el.innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;">
         <h2 style="margin:0;">${esc(req.title)}</h2>
-        <span class="status-badge status-${alreadyMoved ? 'resolved' : 'open'}">${alreadyMoved ? 'moved' : 'new'}</span>
+        <span class="status-badge status-${alreadyMoved ? 'resolved' : 'open'}">${isDone ? 'completed' : alreadyMoved ? 'moved' : 'new'}</span>
       </div>
       <p style="color:var(--muted);font-size:13px;margin-bottom:4px;">
         From ${esc(req.from_name || req.from_email)} (${esc(req.from_email)})
@@ -2036,9 +2038,15 @@ async function openRequest(id) {
         ? `<div class="kora-ctx-shots" style="margin:-8px 0 14px;">${shots.map(s =>
             `<img class="kora-ctx-shot" src="${s}" alt="screenshot attached to the request" onclick="openLightbox(this.src)">`).join('')}</div>`
         : ''; })()}
+      ${isDone ? '' : `
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+          <button class="btn btn-success" id="completeBtn_${req.id}" onclick="completeRequest('${req.id}')">✓ Complete</button>
+          <span style="color:var(--muted);font-size:12.5px;">Already finished? This closes it and tells ${esc(req.from_name || req.from_email)} it's done.</span>
+        </div>
+      `}
       ${alreadyMoved ? `
         <p style="color:var(--success);font-size:13px;font-weight:600;">
-          ✓ Moved to Dev Tracker ${timeAgo(req.moved_at)} by ${esc(req.moved_by || '')}
+          ✓ ${isDone ? 'Completed' : 'Moved to Dev Tracker'} ${timeAgo(req.moved_at)} by ${esc(req.moved_by || '')}
         </p>
         ${req.notified ? `
           <p style="color:var(--success);font-size:13px;">✓ The studio was told.</p>
@@ -2191,6 +2199,21 @@ async function submitMove(id) {
     msgEl.style.color = 'var(--danger)';
     msgEl.textContent = r.reason || 'Failed.';
   }
+}
+
+// Finished already: close it in one step (the server files the dev tracker
+// card) and go back to the list. Stays open only if the studio wasn't told.
+async function completeRequest(id) {
+  const btn = document.getElementById('completeBtn_' + id);
+  if (btn) { btn.disabled = true; btn.textContent = 'Completing…'; }
+  const cat = document.getElementById('moveCategory');
+  const r = await api('POST', '/api/requests/' + id + '/complete', { category: cat ? cat.value : '' });
+  if (!r || !r.ok) {
+    if (btn) { btn.disabled = false; btn.textContent = '✓ Complete'; }
+    return alert((r && r.reason) || 'Could not complete it.');
+  }
+  loadDashboard();
+  if (r.notified) showPage('requests'); else openRequest(id);
 }
 
 async function retryNotify(id) {
