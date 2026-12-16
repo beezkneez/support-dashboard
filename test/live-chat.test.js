@@ -31,5 +31,16 @@ ok(/id="pageLiveChat"/.test(html) && /data-page="livechat"/.test(html), 'Live ch
 ok(/setLiveStatus_\('online'\)/.test(html) && /setLiveStatus_\('away'\)/.test(html) && /setLiveStatus_\('offline'\)/.test(html), 'Online / Away / Offline');
 ok(/canSee\('livechat'\)\) loadLiveChats_\(\); \}, 30000\)/.test(html), 'check-in every 30s from any page');
 
+// 2026-12-16: your name in chats, ending tells them, and their screen.
+ok(/ADD COLUMN IF NOT EXISTS chat_name TEXT/.test(srv) && /app\.post\('\/api\/livechat\/name', requireAdmin/.test(srv), 'support people set their name in chats');
+ok(/const sender = await chatNameOf\(admin\);/.test(srv) && /senderName: sender,/.test(srv), 'replies (Inbox and Live chat) carry that name');
+ok(/app\.post\('\/api\/tickets\/:id\/reply', requireAdmin, \(req, res\) => adminReply\(req, res\)\)/.test(srv), 'Inbox reply still goes through the same reply');
+ok(/if \(r\.rowCount > 0\) await postAdminMessage\(req\.params\.id, req\.admin, LIVE_END_TEXT, \[\]\)/.test(srv) && /This chat has ended\./.test(srv), 'ending a chat tells them, once');
+ok(/app\.post\('\/api\/hooks\/ticketScreenShare', requireApiKey/.test(srv), 'studio apps say when a screen is shared');
+ok(/app\.post\('\/api\/livechat\/:id\/screen\/:action', requireAdmin/.test(srv) && /\{ watch: 'ssWatch', point: 'ssPoint', stop: 'ssStop', ask: 'ssAsk' \}/.test(srv), 'watch, point, stop and ask go to the studio app');
+ok(srv.indexOf("app.use('/api/livechat/:id', scopeGuard") < srv.indexOf("app.post('/api/livechat/:id/screen/:action'"), 'studio limit applies to screens too');
+ok(/id="lcNameInput"/.test(html) && /function lcWatch_\(/.test(html) && /useVirtualDom: false/.test(html), 'page: name box and live screen viewer');
+ok(fs.existsSync(path.join(__dirname, '..', 'public', 'vendor', 'screen-view.min.js')), 'viewer library is served (not named rrweb, ad blockers block that)');
+
 console.log(fails ? `live-chat: ${fails} of ${n} FAILED` : `live-chat: all ${n} passed`);
 process.exit(fails ? 1 : 0);
