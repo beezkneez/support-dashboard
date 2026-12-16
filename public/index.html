@@ -287,6 +287,24 @@
     body { padding-top: env(safe-area-inset-top); }
     .sidebar { padding-bottom: env(safe-area-inset-bottom); }
   }
+  /* ── Live chat (2026-12-16) ── */
+  .lc-status { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .lc-pill { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 7px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .lc-pill .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .lc-pill.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+  .lc-note { font-size: 13px; color: var(--muted); }
+  .lc-wrap { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
+  .lc-list .lc-row { padding: 12px 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .lc-list .lc-row:last-child { border-bottom: 0; }
+  .lc-list .lc-row.sel { background: var(--accent-light); }
+  .lc-row .who { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+  .lc-row .where { font-size: 12px; color: var(--muted); }
+  .lc-row .last { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
+  .lc-row .waiting { color: var(--warn); font-weight: 600; font-size: 12px; }
+  .lc-thread { max-height: 55vh; overflow-y: auto; margin-bottom: 12px; }
+  .lc-box { display: flex; gap: 8px; align-items: flex-end; }
+  .lc-box textarea { flex: 1; min-height: 44px; max-height: 160px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 14px; background: var(--input-bg); color: var(--input-text); resize: vertical; }
+  @media (max-width: 768px) { .lc-wrap { grid-template-columns: 1fr; } .lc-thread { max-height: 50vh; } }
 </style>
 </head>
 <body>
@@ -325,6 +343,11 @@
         <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h8M4 8h8M4 12h5"/></svg>
         Tickets
         <span id="openBadge" class="badge hidden">0</span>
+      </a>
+      <a href="#" data-page="livechat" onclick="showPage('livechat')">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h12v8H6l-4 3z"/></svg>
+        Live chat
+        <span id="liveChatBadge" class="badge hidden">0</span>
       </a>
       <a href="#" data-page="requests" onclick="showPage('requests')">
         <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 1l1.6 4.8L14 6l-3.2 3.2L11.6 14 8 11.4 4.4 14l.8-4.8L2 6l4.4-.2z"/></svg>
@@ -399,6 +422,25 @@
     </div>
 
     <!-- ── Tickets Page ── -->
+    <!-- ── Live chat (2026-12-16) ── -->
+    <div id="pageLiveChat" class="hidden">
+      <h1 class="page-title">Live chat</h1>
+      <div class="card">
+        <p class="lc-note" style="margin-bottom:12px;">Staff who tap <b>Talk to a human</b> in Kora. While you're Online, Kora tells them Kronara support is here and someone will reply in a minute. Every chat is also kept in the Inbox.</p>
+        <div class="lc-status" id="lcStatus">
+          <button class="lc-pill" data-s="online" onclick="setLiveStatus_('online')"><span class="dot" style="background:var(--success)"></span>Online</button>
+          <button class="lc-pill" data-s="away" onclick="setLiveStatus_('away')"><span class="dot" style="background:var(--warn)"></span>Away</button>
+          <button class="lc-pill" data-s="offline" onclick="setLiveStatus_('offline')"><span class="dot" style="background:var(--muted)"></span>Offline</button>
+        </div>
+        <div class="lc-note" id="lcStatusNote"></div>
+        <div class="lc-note" id="lcTeam" style="margin-top:4px;"></div>
+      </div>
+      <div class="lc-wrap">
+        <div class="card lc-list" style="padding:0;overflow:hidden;" id="lcList"></div>
+        <div class="card" id="lcChat"><p class="lc-note">Pick a chat on the left.</p></div>
+      </div>
+    </div>
+
     <div id="pageTickets" class="hidden">
       <h1 class="page-title">All Tickets</h1>
       <div class="filters">
@@ -933,16 +975,21 @@ function showPage(page) {
     if ((location.hash || '').slice(1) !== top && !PAGE_OWNER[page]) history.replaceState(null, '', '#' + top);
     try { if (window.parent !== window) window.parent.postMessage({ kind: 'support-page', page: top }, location.origin); } catch (e) {}
   }
-  ['Dashboard', 'Tickets', 'TicketDetail', 'Requests', 'RequestDetail', 'DevTracker', 'DevTree', 'Changelog', 'KoraHealth', 'KoraChatDetail', 'Tenants', 'Uptime', 'Alerts', 'Settings'].forEach(p => {
+  ['Dashboard', 'LiveChat', 'Tickets', 'TicketDetail', 'Requests', 'RequestDetail', 'DevTracker', 'DevTree', 'Changelog', 'KoraHealth', 'KoraChatDetail', 'Tenants', 'Uptime', 'Alerts', 'Settings'].forEach(p => {
     document.getElementById('page' + p).classList.add('hidden');
   });
   document.querySelectorAll('.sidebar nav a').forEach(a => a.classList.remove('active'));
   if (page !== 'uptime') stopUptimeTimers_();
+  if (page !== 'livechat') stopLiveChatTimers_();
 
   if (page === 'dashboard') {
     document.getElementById('pageDashboard').classList.remove('hidden');
     document.querySelector('[data-page=dashboard]').classList.add('active');
     loadDashboard();
+  } else if (page === 'livechat') {
+    document.getElementById('pageLiveChat').classList.remove('hidden');
+    document.querySelector('[data-page=livechat]').classList.add('active');
+    startLiveChat_();
   } else if (page === 'tickets') {
     document.getElementById('pageTickets').classList.remove('hidden');
     document.querySelector('[data-page=tickets]').classList.add('active');
@@ -1901,6 +1948,131 @@ async function refreshKoraBadge_() {
   b.textContent = n; b.classList.toggle('hidden', !n);
 }
 setInterval(function () { if (document.visibilityState === 'visible') refreshKoraBadge_(); }, 15 * 60 * 1000);
+
+// ── Live chat (2026-12-16) ─────────────────────────────────────────
+// The list refreshes every 5s and an open chat every 3s, only while this page
+// is showing. Asking for the list is also what keeps you Online, so the 30s
+// check-in below runs from any page while you're signed in.
+const LC = { status: 'offline', chats: [], open: null, since: null, seen: {}, listTimer: null, chatTimer: null, busy: false };
+function stopLiveChatTimers_() {
+  if (LC.listTimer) { clearInterval(LC.listTimer); LC.listTimer = null; }
+  if (LC.chatTimer) { clearInterval(LC.chatTimer); LC.chatTimer = null; }
+}
+function startLiveChat_() {
+  stopLiveChatTimers_();
+  loadLiveChats_();
+  LC.listTimer = setInterval(() => { if (!document.hidden) loadLiveChats_(); }, 5000);
+  if (LC.open) openLiveChat_(LC.open, true);
+}
+const LC_NOTE = {
+  online: '<b style="color:var(--success)">Online.</b> Staff see "Kronara support is online" when they ask Kora for a person.',
+  away: '<b style="color:var(--warn)">Away.</b> Kora tells staff someone will reply as soon as they can. Chats still show here.',
+  offline: '<b>Offline.</b> Chats still come in and show here and in the Inbox.',
+};
+function paintLiveStatus_() {
+  document.querySelectorAll('#lcStatus .lc-pill').forEach(b => b.classList.toggle('on', b.dataset.s === LC.status));
+  const n = document.getElementById('lcStatusNote'); if (n) n.innerHTML = LC_NOTE[LC.status] || '';
+}
+async function setLiveStatus_(s) {
+  LC.status = s; paintLiveStatus_();
+  const r = await api('POST', '/api/livechat/presence', { status: s }).catch(() => null);
+  if (!r || !r.ok) { alertLive_('Couldn\'t save that. Check your connection and try again.'); }
+}
+function alertLive_(msg) { const n = document.getElementById('lcStatusNote'); if (n) n.innerHTML = '<span style="color:var(--danger)">' + esc(msg) + '</span>'; }
+function setLiveBadge_(chats) {
+  const b = document.getElementById('liveChatBadge'); if (!b) return;
+  const waiting = (chats || []).filter(c => c.last_from === 'user').length;
+  b.textContent = waiting; b.classList.toggle('hidden', !waiting);
+}
+async function loadLiveChats_() {
+  const r = await api('GET', '/api/livechat').catch(() => null);
+  if (!r || !r.ok) return;
+  LC.status = r.status || 'offline'; LC.chats = r.chats || [];
+  setLiveBadge_(LC.chats);
+  if (CURRENT_PAGE !== 'livechat') return;
+  paintLiveStatus_();
+  const others = (r.team || []).filter(t => !t.me);
+  document.getElementById('lcTeam').textContent = others.length
+    ? 'Also here: ' + others.map(t => t.name + (t.status === 'away' ? ' (away)' : '')).join(', ')
+    : '';
+  const list = document.getElementById('lcList');
+  if (!LC.chats.length) { list.innerHTML = '<p class="lc-note" style="padding:16px;">No live chats right now.</p>'; return; }
+  list.innerHTML = LC.chats.map(c => {
+    const studio = c.spawn_name || c.spawn || c.app_name || '';
+    const last = (c.last_from === 'admin' ? (c.last_name || 'Support') + ': ' : '') + (c.last_body || c.subject || '');
+    return '<div class="lc-row' + (c.id === LC.open ? ' sel' : '') + '" onclick="openLiveChat_(\'' + c.id + '\')">' +
+      '<div class="who"><span>' + esc(c.from_name || c.from_email) + '</span><span class="where">' + timeAgo(c.last_at || c.updated_at) + '</span></div>' +
+      '<div class="where">' + esc(studio) + (c.last_from === 'user' ? ' · <span class="waiting">waiting for you</span>' : '') + '</div>' +
+      '<div class="last">' + esc(String(last).replace(/\s+/g, ' ').slice(0, 140)) + '</div></div>';
+  }).join('');
+}
+function lcBubble_(m) {
+  const mine = m.sender_type === 'admin';
+  const shots = (m.image_urls && m.image_urls.length) ? m.image_urls : (m.image_url ? [m.image_url] : []);
+  return '<div class="msg-bubble ' + (mine ? 'admin' : 'user') + '"><div class="msg-header"><span class="sender' + (mine ? ' admin-sender' : '') + '">' +
+    esc(m.sender_name || (mine ? 'Support' : 'Staff')) + '</span><span class="time">' + new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span></div>' +
+    '<div class="msg-body">' + esc(m.body) + '</div>' +
+    shots.map(u => '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="screenshot" style="max-width:100%;max-height:240px;border-radius:6px;margin-top:8px;"></a>').join('') + '</div>';
+}
+async function openLiveChat_(id, keep) {
+  if (LC.open !== id || !keep) { LC.open = id; LC.since = null; LC.seen = {}; }
+  if (LC.chatTimer) clearInterval(LC.chatTimer);
+  document.querySelectorAll('#lcList .lc-row').forEach(r => r.classList.toggle('sel', (r.getAttribute('onclick') || '').includes(id)));
+  const r = await api('GET', '/api/livechat/' + encodeURIComponent(id)).catch(() => null);
+  const box = document.getElementById('lcChat');
+  if (!r || !r.ok) { box.innerHTML = '<p class="lc-note">Couldn\'t open that chat.</p>'; return; }
+  const c = r.chat;
+  const pg = c.page_context && (c.page_context.page || c.page_context.title);
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:12px;">' +
+      '<div><div style="font-weight:700;font-size:16px;">' + esc(c.from_name || c.from_email) + '</div>' +
+      '<div class="lc-note">' + esc(c.studio) + (pg ? ' · on ' + esc(pg) : '') + ' · ' + esc(c.subject || '') + '</div></div>' +
+      '<div style="display:flex;gap:6px;flex-shrink:0;"><button class="btn btn-ghost btn-sm" onclick="openTicket(\'' + c.id + '\')">Open in Inbox</button>' +
+      (c.live ? '<button class="btn btn-ghost btn-sm" onclick="endLiveChat_(\'' + c.id + '\')">End chat</button>' : '') + '</div></div>' +
+    '<div class="lc-thread message-thread" id="lcThread"></div>' +
+    '<div class="lc-box"><textarea id="lcReply" placeholder="Type a reply. It shows in their Kora chat."></textarea>' +
+    '<button class="btn btn-primary" id="lcSend" onclick="sendLiveReply_()">Send</button></div>' +
+    '<div class="lc-note" style="margin-top:6px;">Enter adds a new line. Press Send to send.</div>';
+  LC.seen = {}; appendLiveMsgs_(r.messages || []);
+  LC.chatTimer = setInterval(() => { if (!document.hidden) pollLiveChat_(); }, 3000);
+}
+function appendLiveMsgs_(msgs) {
+  const t = document.getElementById('lcThread'); if (!t) return;
+  const near = t.scrollHeight - t.scrollTop - t.clientHeight < 80;
+  let added = 0;
+  msgs.forEach(m => {
+    LC.since = m.created_at;
+    if (LC.seen[m.id]) return;
+    LC.seen[m.id] = 1; added++;
+    t.insertAdjacentHTML('beforeend', lcBubble_(m));
+  });
+  if (added && (near || t.childElementCount === added)) t.scrollTop = t.scrollHeight;
+}
+async function pollLiveChat_() {
+  if (!LC.open || CURRENT_PAGE !== 'livechat') return;
+  const r = await api('GET', '/api/livechat/' + encodeURIComponent(LC.open) + (LC.since ? '?since=' + encodeURIComponent(LC.since) : '')).catch(() => null);
+  if (r && r.ok) appendLiveMsgs_(r.messages || []);
+}
+async function sendLiveReply_() {
+  const ta = document.getElementById('lcReply'); const body = (ta.value || '').trim();
+  if (!body || LC.busy || !LC.open) return;
+  LC.busy = true; const btn = document.getElementById('lcSend'); btn.disabled = true;
+  const r = await api('POST', '/api/livechat/' + encodeURIComponent(LC.open) + '/reply', { body }).catch(() => null);
+  LC.busy = false; btn.disabled = false;
+  if (!r || !r.ok) { alert((r && r.reason) || 'Couldn\'t send. Try again.'); return; }
+  ta.value = '';
+  pollLiveChat_(); loadLiveChats_();
+}
+async function endLiveChat_(id) {
+  if (!confirm('End this chat? It stays in the Inbox, and they can still write back there.')) return;
+  await api('POST', '/api/livechat/' + encodeURIComponent(id) + '/end').catch(() => null);
+  LC.open = null; if (LC.chatTimer) { clearInterval(LC.chatTimer); LC.chatTimer = null; }
+  document.getElementById('lcChat').innerHTML = '<p class="lc-note">Chat ended. It\'s still in the Inbox.</p>';
+  loadLiveChats_();
+}
+// Keep you Online, and the menu badge current, from any page.
+// Runs in a background tab too, so leaving this open behind other windows keeps you Online.
+setInterval(() => { if (STATE.admin && canSee('livechat')) loadLiveChats_(); }, 30000);
 
 function setUptimeBadge_(n) {
   const b = document.getElementById('uptimeBadge');
