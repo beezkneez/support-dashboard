@@ -395,6 +395,15 @@ async function initDB() {
     // sweep, cleared when someone here has looked — this is what replaces
     // reading every studio's queue to check they are keeping up.
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS stale_at TIMESTAMPTZ`).catch(()=>{});
+    // Live chat (2026-12-16): a staff member's Kora chat handed to us is live
+    // from the moment it arrives until someone ends it here (or it goes quiet;
+    // see lib/liveChat.js). Presence is who on the support team is taking chats.
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS live_at TIMESTAMPTZ`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS live_ended_at TIMESTAMPTZ`).catch(()=>{});
+    await client.query(`CREATE TABLE IF NOT EXISTS live_chat_presence (
+      admin_id   INTEGER PRIMARY KEY REFERENCES admin_users(id) ON DELETE CASCADE,
+      status     TEXT NOT NULL DEFAULT 'offline',
+      last_seen  TIMESTAMPTZ)`).catch((e) => console.error('[live chat] presence table:', e.message));
     // Lets an admin attach a screenshot to their reply, same as a user can when
     // filing the ticket.
     await client.query(`ALTER TABLE ticket_messages ADD COLUMN IF NOT EXISTS image_url TEXT`).catch(()=>{});
@@ -995,6 +1004,10 @@ app.post('/api/hooks/ticket', requireApiKey, async (req, res) => {
        fromEmail, fromName || null, type || 'message', subject || '(no subject)', spawn || null, spawnName || null, callbackUrl || null,
        aiSessionId || null, shot, shots.length ? shots : null, JSON.stringify(pageContext || {}), dest]
     );
+    // A Kora chat for us is a live chat: it shows on the Live chat page.
+    if (aiSessionId && dest === 'kronara') {
+      await pool.query(`UPDATE tickets SET live_at=NOW() WHERE id=$1`, [ticketId]).catch(() => {});
+    }
 
     await pool.query(
       `INSERT INTO ticket_messages (ticket_id, sender_type, sender_name, sender_email, body, source)
@@ -1018,9 +1031,9 @@ app.post('/api/hooks/ticket', requireApiKey, async (req, res) => {
     // and it is what makes answering support only here safe — nothing gets
     // missed because nobody happened to be looking at their email.
     pushToAdmins(
-      (type === 'bug' ? '🐛 Bug' : '💬 Support') + ' · ' + (spawnName || spawn || req.app.name),
+      (aiSessionId ? '💬 Live chat' : type === 'bug' ? '🐛 Bug' : '💬 Support') + ' · ' + (spawnName || spawn || req.app.name),
       (fromName || fromEmail) + ': ' + (subject || body),
-      '/', 'ticket', callbackUrl
+      aiSessionId ? '/#livechat' : '/', 'ticket', callbackUrl
     );
 
     // Notify admin via email
@@ -1210,6 +1223,7 @@ app.post('/api/hooks/ticketExtReply', requireApiKey, async (req, res) => {
       [id, fromName || fromEmail, fromEmail, body]
     );
     await pool.query(`UPDATE tickets SET updated_at=NOW(), status='open' WHERE id=$1`, [id]);
+    pushLiveChatMessage(ticket.rows[0], fromName || fromEmail, body);
     sendMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${req.app.name}] Reply on: ${ticket.rows[0].subject || '(no subject)'}`,
@@ -1654,7 +1668,8 @@ app.get('/api/tickets/:id', requireAdmin, async (req, res) => {
 });
 
 // Admin replies to a ticket
-app.post('/api/tickets/:id/reply', requireAdmin, async (req, res) => {
+app.post('/api/tickets/:id/reply', requireAdmin, (req, res) => adminReply(req, res));
+async function adminReply(req, res) {
   try {
     const { id } = req.params;
     const { body, imageUrl, imageUrls } = req.body;
@@ -1735,6 +1750,140 @@ app.post('/api/tickets/:id/reply', requireAdmin, async (req, res) => {
     console.error('[reply]', e);
     res.json({ ok: false, reason: 'Server error' });
   }
+}
+
+// ── Live chat (2026-12-16) ───────────────────────────────────────────
+// See lib/liveChat.js. Everything here is about tickets that came from a
+// staff member's Kora chat (live_at set), still with us (not passed to the
+// studio), and not ended.
+const liveChat = require('./lib/liveChat');
+const LIVE_SQL = `t.live_at IS NOT NULL AND t.live_ended_at IS NULL AND t.forwarded_at IS NULL
+                  AND t.status IN ('open','in_progress') AND t.updated_at > NOW() - INTERVAL '${liveChat.LIVE_HOURS} hours'`;
+
+// The people taking chats right now, for this studio's address.
+async function liveChatAnswerers(studioUrl) {
+  const rows = (await pool.query(
+    `SELECT p.admin_id, p.status, p.last_seen, a.name, a.email, a.dashboard_hosts, a.dashboard_pages
+       FROM live_chat_presence p JOIN admin_users a ON a.id = p.admin_id
+      WHERE p.status = 'online'`)).rows;
+  const host = studioUrl ? hostOf(studioUrl) : '';
+  const now = Date.now();
+  return rows.filter(r => liveChat.isOnline(r, now, host) && liveChat.canTakeChats(r.dashboard_pages));
+}
+
+// The staff member wrote again in a live chat: buzz whoever answered it last,
+// or, before anyone has, everyone taking chats. Only while it is live; an old
+// ticket's reply is the Inbox's business, as before.
+async function pushLiveChatMessage(ticket, who, body) {
+  try {
+    if (!PUSH_READY || !ticket || !ticket.live_at || ticket.live_ended_at || ticket.forwarded_at) return;
+    const last = (await pool.query(
+      `SELECT a.id FROM ticket_messages m JOIN admin_users a ON LOWER(a.email)=LOWER(m.sender_email)
+        WHERE m.ticket_id=$1 AND m.sender_type='admin' ORDER BY m.created_at DESC LIMIT 1`, [ticket.id])).rows[0];
+    const ids = last ? [last.id] : (await liveChatAnswerers(ticket.callback_url)).map(r => r.admin_id);
+    if (!ids.length) return;
+    const subs = (await pool.query(`SELECT * FROM push_subscriptions WHERE admin_id = ANY($1)`, [ids])).rows;
+    await Promise.all(subs.map(s => webpush.sendNotification(
+      { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+      JSON.stringify({ title: '💬 ' + (who || 'Live chat'), body: String(body || '').slice(0, 180), url: '/#livechat', category: 'reply' })
+    ).catch(err => console.error('[live chat] push failed:', err && (err.statusCode || err.message)))));
+  } catch (e) { console.error('[live chat] push:', e.message); }
+}
+
+// A studio app asks: is anyone at Kronara taking chats right now? Kora uses the
+// answer to tell the staff member what to expect.
+app.post('/api/hooks/liveChatStatus', requireApiKey, async (req, res) => {
+  try {
+    const on = await liveChatAnswerers(req.body && req.body.callbackUrl);
+    res.json({ ok: true, online: on.length > 0, count: on.length });
+  } catch (e) {
+    console.error('[hooks/liveChatStatus]', e.message);
+    res.json({ ok: false, online: false });
+  }
+});
+
+// The Live chat page: open chats, my status, and who else is on. Calling it is
+// also the page checking in, which is what keeps someone Online.
+app.get('/api/livechat', requireAdmin, async (req, res) => {
+  try {
+    const me = (await pool.query(
+      `UPDATE live_chat_presence SET last_seen=NOW() WHERE admin_id=$1 RETURNING status`, [req.admin.id])).rows[0];
+    const scope = bridgeScope(req);
+    const params = [];
+    let where = LIVE_SQL;
+    if (scope) { params.push(scope); where += ` AND ${HOST_SQL('t.callback_url')} = ANY($1)`; }
+    const chats = (await pool.query(
+      `SELECT t.id, t.subject, t.from_name, t.from_email, t.spawn_name, t.spawn, t.status, t.live_at, t.updated_at,
+              a.name AS app_name,
+              lm.sender_type AS last_from, lm.sender_name AS last_name, lm.body AS last_body, lm.created_at AS last_at
+         FROM tickets t LEFT JOIN apps a ON a.id = t.app_id
+         LEFT JOIN LATERAL (SELECT sender_type, sender_name, body, created_at FROM ticket_messages m
+                             WHERE m.ticket_id = t.id ORDER BY m.created_at DESC LIMIT 1) lm ON TRUE
+        WHERE ${where}
+        ORDER BY t.updated_at DESC LIMIT 50`, params)).rows;
+    const now = Date.now();
+    const team = (await pool.query(
+      `SELECT p.status, p.last_seen, a.id, a.name, a.email FROM live_chat_presence p
+         JOIN admin_users a ON a.id = p.admin_id WHERE p.status <> 'offline'`)).rows
+      .filter(r => now - new Date(r.last_seen).getTime() <= liveChat.PRESENCE_SEC * 1000)
+      .map(r => ({ name: r.name || r.email, status: r.status, me: r.id === req.admin.id }));
+    res.json({ ok: true, status: (me && me.status) || 'offline', chats, team });
+  } catch (e) {
+    console.error('[livechat]', e.message);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+});
+
+app.post('/api/livechat/presence', requireAdmin, async (req, res) => {
+  try {
+    const status = liveChat.cleanStatus(req.body && req.body.status);
+    if (!status) return res.json({ ok: false, reason: 'Status is online, away or offline.' });
+    await pool.query(
+      `INSERT INTO live_chat_presence (admin_id, status, last_seen) VALUES ($1,$2,NOW())
+       ON CONFLICT (admin_id) DO UPDATE SET status=EXCLUDED.status, last_seen=NOW()`, [req.admin.id, status]);
+    res.json({ ok: true, status });
+  } catch (e) {
+    console.error('[livechat/presence]', e.message);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+});
+
+// One chat, for the open window. ?since= returns only newer messages.
+app.use('/api/livechat/:id', scopeGuard(req => ({ sql: `SELECT ${HOST_SQL('callback_url')} h1 FROM tickets WHERE id=$1`, params: [req.params.id] })));
+// The Live chat page answers with the same reply as the Inbox: it lands in the
+// staff member's Kora chat the same way. (After the guard above, so the studio
+// limit applies.)
+app.post('/api/livechat/:id/reply', requireAdmin, (req, res) => adminReply(req, res));
+app.get('/api/livechat/:id', requireAdmin, async (req, res) => {
+  try {
+    const t = (await pool.query(
+      `SELECT t.*, a.name AS app_name FROM tickets t LEFT JOIN apps a ON a.id=t.app_id WHERE t.id=$1`, [req.params.id])).rows[0];
+    if (!t) return res.json({ ok: false, reason: 'Not found' });
+    const since = req.query.since ? new Date(String(req.query.since)) : null;
+    const msgs = (await pool.query(
+      `SELECT id, sender_type, sender_name, body, image_url, image_urls, source, created_at FROM ticket_messages
+        WHERE ticket_id=$1 AND ($2::timestamptz IS NULL OR created_at > $2) ORDER BY created_at ASC`,
+      [t.id, since && !isNaN(since) ? since.toISOString() : null])).rows;
+    res.json({ ok: true, chat: {
+      id: t.id, subject: t.subject, from_name: t.from_name, from_email: t.from_email,
+      studio: t.spawn_name || t.spawn || t.app_name || '', status: t.status,
+      live: !!(t.live_at && !t.live_ended_at && !t.forwarded_at), page_context: t.page_context,
+    }, messages: msgs });
+  } catch (e) {
+    console.error('[livechat/:id]', e.message);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+});
+
+// Done talking. The ticket stays in the Inbox as it was; it just leaves this page.
+app.post('/api/livechat/:id/end', requireAdmin, async (req, res) => {
+  try {
+    const r = await pool.query(`UPDATE tickets SET live_ended_at=NOW() WHERE id=$1 AND live_at IS NOT NULL RETURNING id`, [req.params.id]);
+    res.json({ ok: r.rowCount > 0 });
+  } catch (e) {
+    console.error('[livechat/end]', e.message);
+    res.json({ ok: false, reason: 'Server error' });
+  }
 });
 
 // Add internal note
@@ -1783,7 +1932,7 @@ async function pushToAdmins(title, body, url, category, studioUrl) {
     // category simply has no rows returned for it.
     const col = { ticket: 'push_new_ticket', reply: 'push_user_reply', feature_request: 'push_new_feature_request', uptime: 'push_uptime', kora: 'push_kora' }[category] || null;
     // Dashboard staff only hear about what they can open.
-    const need = { ticket: ['tickets'], reply: ['tickets', 'requests'], feature_request: ['requests'], uptime: ['uptime'], kora: ['korahealth'] }[category] || null;
+    const need = { ticket: ['tickets', 'livechat'], reply: ['tickets', 'requests', 'livechat'], feature_request: ['requests'], uptime: ['uptime'], kora: ['korahealth'] }[category] || null;
     const pageOk = need
       ? `(a.dashboard_pages IS NULL OR string_to_array(a.dashboard_pages, ',') && ARRAY[${need.map(n => `'${n}'`).join(',')}]::text[])`
       : 'TRUE';
