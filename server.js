@@ -400,6 +400,12 @@ async function initDB() {
     // see lib/liveChat.js). Presence is who on the support team is taking chats.
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS live_at TIMESTAMPTZ`).catch(()=>{});
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS live_ended_at TIMESTAMPTZ`).catch(()=>{});
+    // The name a support person shows as in chats (2026-12-16), and a screen
+    // the staff member in a live chat is sharing with us.
+    await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS chat_name TEXT`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS screen_share_id INTEGER`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS screen_share_status TEXT`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS screen_share_at TIMESTAMPTZ`).catch(()=>{});
     await client.query(`CREATE TABLE IF NOT EXISTS live_chat_presence (
       admin_id   INTEGER PRIMARY KEY REFERENCES admin_users(id) ON DELETE CASCADE,
       status     TEXT NOT NULL DEFAULT 'offline',
@@ -1671,24 +1677,42 @@ app.get('/api/tickets/:id', requireAdmin, async (req, res) => {
 app.post('/api/tickets/:id/reply', requireAdmin, (req, res) => adminReply(req, res));
 async function adminReply(req, res) {
   try {
-    const { id } = req.params;
     const { body, imageUrl, imageUrls } = req.body;
     if (!body) return res.json({ ok: false, reason: 'body required' });
     const shots = normalizeImageUrls(imageUrls && imageUrls.length ? imageUrls : imageUrl);
+    res.json(await postAdminMessage(req.params.id, req.admin, body, shots));
+  } catch(e) {
+    console.error('[reply]', e);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+}
+
+// The name people see on a reply: the support person's own "name in chats"
+// (set on the Live chat page, 2026-12-16), or their account name.
+async function chatNameOf(admin) {
+  const r = (await pool.query(`SELECT chat_name, name, email FROM admin_users WHERE id=$1`, [admin.id]).catch(() => ({ rows: [] }))).rows[0];
+  return (r && String(r.chat_name || '').trim()) || admin.name || (r && r.name) || admin.email || 'Support';
+}
+
+// One reply from a support person: stored here, and sent back into the app it
+// came from (where it lands in their Kora chat or Support thread).
+async function postAdminMessage(id, admin, body, shots) {
+    shots = shots || [];
     const shot = shots[0] || null; // legacy single-column compat
+    const sender = await chatNameOf(admin);
 
     const ticket = await pool.query(
       'SELECT t.*, a.name as app_name, a.color as app_color, a.api_key as app_api_key, a.callback_url as app_callback_url FROM tickets t LEFT JOIN apps a ON a.id=t.app_id WHERE t.id=$1',
       [id]
     );
-    if (ticket.rows.length === 0) return res.json({ ok: false, reason: 'Not found' });
+    if (ticket.rows.length === 0) return { ok: false, reason: 'Not found' };
 
     const t = ticket.rows[0];
 
     await pool.query(
       `INSERT INTO ticket_messages (ticket_id, sender_type, sender_name, sender_email, body, source, image_url, image_urls)
        VALUES ($1,'admin',$2,$3,$4,'dashboard',$5,$6)`,
-      [id, req.admin.name || req.admin.email, req.admin.email, body, shot, shots.length ? shots : null]
+      [id, sender, admin.email, body, shot, shots.length ? shots : null]
     );
 
     // Update status to in_progress if it was open
@@ -1715,8 +1739,8 @@ async function adminReply(req, res) {
           body,
           imageUrl: shot,
           imageUrls: shots,
-          senderName: req.admin.name || 'Support',
-          senderEmail: req.admin.email || ''
+          senderName: sender,
+          senderEmail: admin.email || ''
         })
       }).catch(err => console.error('[reply→app callback]', err.message));
     }
@@ -1745,11 +1769,7 @@ async function adminReply(req, res) {
       });
     }
 
-    res.json({ ok: true });
-  } catch(e) {
-    console.error('[reply]', e);
-    res.json({ ok: false, reason: 'Server error' });
-  }
+    return { ok: true };
 }
 
 // ── Live chat (2026-12-16) ───────────────────────────────────────────
@@ -1827,9 +1847,23 @@ app.get('/api/livechat', requireAdmin, async (req, res) => {
          JOIN admin_users a ON a.id = p.admin_id WHERE p.status <> 'offline'`)).rows
       .filter(r => now - new Date(r.last_seen).getTime() <= liveChat.PRESENCE_SEC * 1000)
       .map(r => ({ name: r.name || r.email, status: r.status, me: r.id === req.admin.id }));
-    res.json({ ok: true, status: (me && me.status) || 'offline', chats, team });
+    const mine = (await pool.query(`SELECT chat_name, name FROM admin_users WHERE id=$1`, [req.admin.id])).rows[0] || {};
+    res.json({ ok: true, status: (me && me.status) || 'offline', chats, team,
+      chatName: mine.chat_name || '', accountName: mine.name || req.admin.name || '' });
   } catch (e) {
     console.error('[livechat]', e.message);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+});
+
+// Your name in chats: what staff see on your replies (blank = your account name).
+app.post('/api/livechat/name', requireAdmin, async (req, res) => {
+  try {
+    const v = String((req.body && req.body.name) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    await pool.query(`UPDATE admin_users SET chat_name=$2 WHERE id=$1`, [req.admin.id, v || null]);
+    res.json({ ok: true, chatName: v, shownAs: v || req.admin.name || req.admin.email });
+  } catch (e) {
+    console.error('[livechat/name]', e.message);
     res.json({ ok: false, reason: 'Server error' });
   }
 });
@@ -1868,6 +1902,8 @@ app.get('/api/livechat/:id', requireAdmin, async (req, res) => {
       id: t.id, subject: t.subject, from_name: t.from_name, from_email: t.from_email,
       studio: t.spawn_name || t.spawn || t.app_name || '', status: t.status,
       live: !!(t.live_at && !t.live_ended_at && !t.forwarded_at), page_context: t.page_context,
+      screen: t.screen_share_id && t.screen_share_at && Date.now() - new Date(t.screen_share_at).getTime() < 65 * 60 * 1000
+        ? { id: t.screen_share_id, status: t.screen_share_status || 'live' } : null,
     }, messages: msgs });
   } catch (e) {
     console.error('[livechat/:id]', e.message);
@@ -1876,13 +1912,67 @@ app.get('/api/livechat/:id', requireAdmin, async (req, res) => {
 });
 
 // Done talking. The ticket stays in the Inbox as it was; it just leaves this page.
+// Ending it tells the staff member, in their Kora chat (Jud, 2026-12-16).
+const LIVE_END_TEXT = "This chat has ended. Thanks for chatting! If you need anything else, write here and Kronara support will get back to you.";
 app.post('/api/livechat/:id/end', requireAdmin, async (req, res) => {
   try {
-    const r = await pool.query(`UPDATE tickets SET live_ended_at=NOW() WHERE id=$1 AND live_at IS NOT NULL RETURNING id`, [req.params.id]);
-    res.json({ ok: r.rowCount > 0 });
+    const r = await pool.query(`UPDATE tickets SET live_ended_at=NOW() WHERE id=$1 AND live_at IS NOT NULL AND live_ended_at IS NULL RETURNING id`, [req.params.id]);
+    if (r.rowCount > 0) await postAdminMessage(req.params.id, req.admin, LIVE_END_TEXT, []);
+    res.json({ ok: true });
   } catch (e) {
     console.error('[livechat/end]', e.message);
     res.json({ ok: false, reason: 'Server error' });
+  }
+});
+
+// ── Screen sharing in a live chat (2026-12-16) ───────────────────────
+// The staff member's app records their screen; it is kept on their studio's
+// app, and we read it from there with the app's key (/api/hooks/ss* on the
+// studio side). Nothing of it is stored here.
+app.post('/api/hooks/ticketScreenShare', requireApiKey, async (req, res) => {
+  try {
+    const { externalId, shareId, status, sharerName } = req.body || {};
+    if (!externalId || !shareId) return res.json({ ok: false, reason: 'externalId and shareId required' });
+    const st = ['live', 'ended', 'declined'].includes(status) ? status : 'live';
+    const t = (await pool.query(
+      `UPDATE tickets SET screen_share_id=$3, screen_share_status=$4, screen_share_at=NOW()
+        WHERE external_id=$1 AND app_id=$2 RETURNING *`, [String(externalId), req.app.id, parseInt(shareId, 10) || 0, st])).rows[0];
+    if (!t) return res.json({ ok: false, reason: 'Ticket not found' });
+    res.json({ ok: true });
+    if (st === 'live') pushLiveChatMessage(t, '🖥 ' + (sharerName || t.from_name || 'They'), 'is sharing their screen. Open the chat and tap Watch screen.');
+  } catch (e) {
+    console.error('[hooks/ticketScreenShare]', e.message);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+});
+app.post('/api/livechat/:id/screen/:action', requireAdmin, async (req, res) => {
+  try {
+    const action = { watch: 'ssWatch', point: 'ssPoint', stop: 'ssStop', ask: 'ssAsk' }[req.params.action];
+    if (!action) return res.status(404).json({ ok: false, reason: 'Not found' });
+    const t = (await pool.query(
+      `SELECT t.*, a.api_key AS app_api_key, a.callback_url AS app_callback_url FROM tickets t LEFT JOIN apps a ON a.id=t.app_id WHERE t.id=$1`,
+      [req.params.id])).rows[0];
+    if (!t) return res.json({ ok: false, reason: 'Not found' });
+    const base = t.callback_url || t.app_callback_url;
+    if (!base || !t.external_id || !t.app_api_key) return res.json({ ok: false, reason: "This chat's app can't share screens." });
+    const shareId = action === 'ssAsk' ? undefined : (parseInt(req.body && req.body.shareId, 10) || t.screen_share_id);
+    if (action !== 'ssAsk' && !shareId) return res.json({ ok: false, reason: 'No screen is being shared in this chat.' });
+    const name = await chatNameOf(req.admin);
+    const r = await fetch(base.replace(/\/$/, '') + '/api/hooks/' + action, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': t.app_api_key },
+      body: JSON.stringify({ ticketId: t.external_id, shareId, after: req.body && req.body.after,
+        x: req.body && req.body.x, y: req.body && req.body.y, by: name, viewerName: name, byName: name + ' (Kronara support)' }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const j = await r.json().catch(() => ({ ok: false, reason: "The studio's app didn't answer." }));
+    if (action === 'ssAsk' && j && j.ok && j.share && j.share.id) {
+      await pool.query(`UPDATE tickets SET screen_share_id=$2, screen_share_status=$3, screen_share_at=NOW() WHERE id=$1`,
+        [t.id, j.share.id, j.share.status || 'asked']).catch(() => {});
+    }
+    res.json(j);
+  } catch (e) {
+    console.error('[livechat/screen]', e.message);
+    res.json({ ok: false, reason: "Couldn't reach the studio's app." });
   }
 });
 

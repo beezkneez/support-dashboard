@@ -302,6 +302,11 @@
   .lc-row .last { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
   .lc-row .waiting { color: var(--warn); font-weight: 600; font-size: 12px; }
   .lc-thread { max-height: 55vh; overflow-y: auto; margin-bottom: 12px; }
+  #lcViewer { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: flex; flex-direction: column; }
+  #lcViewer .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  #lcVStage { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 12px; }
+  #lcVBox { position: relative; box-shadow: 0 6px 30px rgba(0,0,0,.35); border-radius: 10px; overflow: hidden; background: #000; }
+  #lcVEmpty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; font-size: 14px; color: var(--muted); }
   .lc-box { display: flex; gap: 8px; align-items: flex-end; }
   .lc-box textarea { flex: 1; min-height: 44px; max-height: 160px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 14px; background: var(--input-bg); color: var(--input-text); resize: vertical; }
   @media (max-width: 768px) { .lc-wrap { grid-template-columns: 1fr; } .lc-thread { max-height: 50vh; } }
@@ -434,6 +439,11 @@
         </div>
         <div class="lc-note" id="lcStatusNote"></div>
         <div class="lc-note" id="lcTeam" style="margin-top:4px;"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+          <label for="lcNameInput" style="font-weight:600;font-size:14px;">Your name in chats</label>
+          <input type="text" id="lcNameInput" maxlength="40" oninput="lcNameChanged_()" style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--input-bg);color:var(--input-text);min-width:200px;">
+          <span class="lc-note" id="lcNameMsg"></span>
+        </div>
       </div>
       <div class="lc-wrap">
         <div class="card lc-list" style="padding:0;overflow:hidden;" id="lcList"></div>
@@ -1991,6 +2001,11 @@ async function loadLiveChats_() {
   setLiveBadge_(LC.chats);
   if (CURRENT_PAGE !== 'livechat') return;
   paintLiveStatus_();
+  const ni = document.getElementById('lcNameInput');
+  if (ni && !LC.nameLoaded) {
+    LC.nameLoaded = true; ni.value = r.chatName || ''; ni.placeholder = r.accountName || 'Your name';
+    document.getElementById('lcNameMsg').textContent = 'Staff see "' + (r.chatName || r.accountName || 'Support') + '" on your replies.';
+  }
   const others = (r.team || []).filter(t => !t.me);
   document.getElementById('lcTeam').textContent = others.length
     ? 'Also here: ' + others.map(t => t.name + (t.status === 'away' ? ' (away)' : '')).join(', ')
@@ -2027,7 +2042,7 @@ async function openLiveChat_(id, keep) {
     '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:12px;">' +
       '<div><div style="font-weight:700;font-size:16px;">' + esc(c.from_name || c.from_email) + '</div>' +
       '<div class="lc-note">' + esc(c.studio) + (pg ? ' · on ' + esc(pg) : '') + ' · ' + esc(c.subject || '') + '</div></div>' +
-      '<div style="display:flex;gap:6px;flex-shrink:0;"><button class="btn btn-ghost btn-sm" onclick="openTicket(\'' + c.id + '\')">Open in Inbox</button>' +
+      '<div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;"><span id="lcScreenSlot">' + lcScreenBtn_(c) + '</span><button class="btn btn-ghost btn-sm" onclick="openTicket(\'' + c.id + '\')">Open in Inbox</button>' +
       (c.live ? '<button class="btn btn-ghost btn-sm" onclick="endLiveChat_(\'' + c.id + '\')">End chat</button>' : '') + '</div></div>' +
     '<div class="lc-thread message-thread" id="lcThread"></div>' +
     '<div class="lc-box"><textarea id="lcReply" placeholder="Type a reply. It shows in their Kora chat."></textarea>' +
@@ -2051,7 +2066,142 @@ function appendLiveMsgs_(msgs) {
 async function pollLiveChat_() {
   if (!LC.open || CURRENT_PAGE !== 'livechat') return;
   const r = await api('GET', '/api/livechat/' + encodeURIComponent(LC.open) + (LC.since ? '?since=' + encodeURIComponent(LC.since) : '')).catch(() => null);
-  if (r && r.ok) appendLiveMsgs_(r.messages || []);
+  if (r && r.ok) {
+    appendLiveMsgs_(r.messages || []);
+    const slot = document.getElementById('lcScreenSlot'); if (slot && r.chat) slot.innerHTML = lcScreenBtn_(r.chat);
+  }
+}
+
+// ── Your name in chats ──
+let lcNameT = null;
+function lcNameChanged_() {
+  clearTimeout(lcNameT);
+  lcNameT = setTimeout(async () => {
+    const v = document.getElementById('lcNameInput').value.trim();
+    const r = await api('POST', '/api/livechat/name', { name: v }).catch(() => null);
+    document.getElementById('lcNameMsg').textContent = r && r.ok ? 'Saved. Staff see "' + r.shownAs + '" on your replies.' : "Couldn't save. Try again.";
+  }, 600);
+}
+
+// ── Their screen (2026-12-16) ──
+// The staff member shares from Kora (or says yes when we ask). Their studio's
+// app keeps the recording; we read it through /api/livechat/:id/screen/watch.
+function lcScreenBtn_(c) {
+  const s = c && c.screen;
+  if (s && s.status === 'live') return '<button class="btn btn-primary btn-sm" onclick="lcWatch_(\'' + c.id + '\',' + Number(s.id) + ')">🖥 Watch screen</button>';
+  if (s && s.status === 'asked') return '<button class="btn btn-ghost btn-sm" onclick="lcWatch_(\'' + c.id + '\',' + Number(s.id) + ')">🖥 Asked to see screen…</button>';
+  return '<button class="btn btn-ghost btn-sm" onclick="lcAskScreen_(\'' + c.id + '\')">🖥 Ask to see their screen</button>';
+}
+async function lcAskScreen_(id) {
+  const r = await api('POST', '/api/livechat/' + encodeURIComponent(id) + '/screen/ask', {}).catch(() => null);
+  if (!r || !r.ok) { alert((r && r.reason) || "Couldn't ask. Try again."); return; }
+  lcWatch_(id, r.share.id);
+}
+let LV = null;
+let lcRR = null;
+function lcLoadRR_() {
+  if (window.rrweb && window.rrweb.Replayer) return Promise.resolve(true);
+  if (lcRR) return lcRR;
+  lcRR = new Promise((res) => {
+    const sc = document.createElement('script');
+    sc.src = BASE + '/vendor/screen-view.min.js?v=1';
+    sc.onload = () => res(!!(window.rrweb && window.rrweb.Replayer));
+    sc.onerror = () => { lcRR = null; res(false); };
+    document.head.appendChild(sc);
+  }).then(ok => { if (!ok) throw new Error("The screen viewer didn't load. If you use an ad blocker, allow this site."); return true; });
+  return lcRR;
+}
+function lcWatch_(chatId, shareId) {
+  lcCloseViewer_();
+  LV = { chat: chatId, id: shareId, last: 0, rp: null, poll: null, busy: false, w: 0, h: 0, scale: 1, pointOn: true };
+  const o = document.createElement('div'); o.id = 'lcViewer';
+  o.innerHTML = '<div class="bar"><div style="flex:1 1 200px;min-width:0;"><div id="lcVTitle" style="font-weight:700;font-size:15px;">🖥 Screen</div>' +
+    '<div id="lcVStatus" class="lc-note">Connecting…</div></div>' +
+    '<button class="btn btn-ghost btn-sm" id="lcVPoint">👆 Tap to point: on</button>' +
+    '<button class="btn btn-danger btn-sm" id="lcVStop">Stop sharing</button>' +
+    '<button class="btn btn-primary btn-sm" id="lcVClose">Close</button></div>' +
+    '<div id="lcVStage"><div id="lcVBox"><div id="lcVRoot" style="transform-origin:0 0;"></div><div id="lcVTap" style="position:absolute;inset:0;cursor:crosshair;"></div></div>' +
+    '<div id="lcVEmpty">Loading…</div></div>';
+  document.body.appendChild(o);
+  document.getElementById('lcVClose').onclick = lcCloseViewer_;
+  document.getElementById('lcVStop').onclick = async () => {
+    if (!LV) return;
+    await api('POST', '/api/livechat/' + encodeURIComponent(LV.chat) + '/screen/stop', { shareId: LV.id }).catch(() => null);
+    lcVStatus_('You stopped the share.'); lcVStopPoll_();
+  };
+  document.getElementById('lcVPoint').onclick = function () {
+    if (!LV) return; LV.pointOn = !LV.pointOn;
+    this.textContent = '👆 Tap to point: ' + (LV.pointOn ? 'on' : 'off');
+    document.getElementById('lcVTap').style.display = LV.pointOn ? '' : 'none';
+  };
+  document.getElementById('lcVTap').onclick = function (e) {
+    if (!LV || !LV.rp || !LV.scale) return;
+    const r = this.getBoundingClientRect();
+    const x = (e.clientX - r.left) / LV.scale, y = (e.clientY - r.top) / LV.scale;
+    api('POST', '/api/livechat/' + encodeURIComponent(LV.chat) + '/screen/point', { shareId: LV.id, x, y })
+      .then(j => lcVStatus_(j && j.ok ? 'Pointed. They see a ring there for a few seconds.' : ((j && j.reason) || "Couldn't point.")));
+    const dot = document.createElement('div');
+    dot.style.cssText = 'position:absolute;left:' + (e.clientX - r.left - 14) + 'px;top:' + (e.clientY - r.top - 14) + 'px;width:28px;height:28px;border:3px solid #ef4444;border-radius:50%;pointer-events:none;';
+    this.appendChild(dot); setTimeout(() => dot.remove(), 1500);
+  };
+  window.addEventListener('resize', lcVFit_);
+  lcLoadRR_().then(() => { lcVEmpty_(''); lcVTick_(); if (LV && !LV.poll) LV.poll = setInterval(lcVTick_, 1000); })
+    .catch(e => { lcVStatus_(e.message); lcVEmpty_(e.message); });
+}
+function lcVStatus_(t) { const s = document.getElementById('lcVStatus'); if (s) s.textContent = t; }
+function lcVEmpty_(t) { const e = document.getElementById('lcVEmpty'); if (e) { e.textContent = t || ''; e.style.display = t ? 'flex' : 'none'; } }
+function lcVStopPoll_() { if (LV && LV.poll) { clearInterval(LV.poll); LV.poll = null; } }
+function lcCloseViewer_() {
+  if (LV) { lcVStopPoll_(); try { LV.rp && LV.rp.destroy && LV.rp.destroy(); } catch (e) {} }
+  LV = null;
+  const o = document.getElementById('lcViewer'); if (o) o.remove();
+  window.removeEventListener('resize', lcVFit_);
+}
+function lcVFit_() {
+  if (!LV || !LV.w || !LV.h) return;
+  const st = document.getElementById('lcVStage'); if (!st) return;
+  const sc = Math.min((st.clientWidth - 24) / LV.w, (st.clientHeight - 24) / LV.h, 1.6);
+  LV.scale = sc;
+  document.getElementById('lcVRoot').style.transform = 'scale(' + sc + ')';
+  const box = document.getElementById('lcVBox');
+  box.style.width = Math.round(LV.w * sc) + 'px'; box.style.height = Math.round(LV.h * sc) + 'px';
+}
+async function lcVTick_() {
+  if (!LV || LV.busy) return;
+  LV.busy = true;
+  const id = LV.id;
+  const r = await api('POST', '/api/livechat/' + encodeURIComponent(LV.chat) + '/screen/watch', { shareId: id, after: LV.last }).catch(() => null);
+  if (!LV || LV.id !== id) return;
+  LV.busy = false;
+  if (!r || !r.ok) { lcVStatus_((r && r.reason) || 'Connection problem.'); return; }
+  const s = r.share || {};
+  document.getElementById('lcVTitle').textContent = '🖥 ' + (s.sharerName ? s.sharerName + "'s screen" : 'Screen');
+  if (s.status === 'asked') { lcVStatus_('Asked. Waiting for them to say yes.'); lcVEmpty_('Waiting for ' + (s.sharerName || 'them') + ' to tap Share my screen…'); return; }
+  if (s.status === 'declined') { lcVStatus_('They said not now.'); lcVEmpty_((s.sharerName || 'They') + " didn't share their screen."); lcVStopPoll_(); return; }
+  if (s.status === 'expired') { lcVStatus_('The request expired.'); lcVEmpty_("They didn't answer in time. Ask again from the chat."); lcVStopPoll_(); return; }
+  if (s.status !== 'live') { lcVStatus_('Sharing has ended.'); if (!LV.rp) lcVEmpty_('Sharing has ended.'); lcVStopPoll_(); return; }
+  const ev = r.events || [];
+  LV.last = r.last || LV.last;
+  if (!LV.rp) {
+    if (!ev.some(e => e.type === 2)) { lcVStatus_('Live. Waiting for their screen…'); lcVEmpty_('Waiting for their screen to come through…'); return; }
+    const meta = ev.filter(e => e.type === 4)[0];
+    if (meta && meta.data) { LV.w = meta.data.width; LV.h = meta.data.height; }
+    // useVirtualDom off: otherwise live mode only shows changes at each full picture.
+    LV.rp = new window.rrweb.Replayer([], { root: document.getElementById('lcVRoot'), liveMode: true, mouseTail: false, showWarning: false, showDebug: false, useVirtualDom: false });
+    LV.rp.on('resize', d => { if (d && d.width) { LV.w = d.width; LV.h = d.height; lcVFit_(); } });
+    LV.rp.startLive(ev[ev.length - 1].timestamp - 300);
+    lcVEmpty_(''); lcVFit_();
+  }
+  ev.forEach(e => { try { LV.rp.addEvent(e); } catch (x) {} });
+  // Keep rrweb's live clock just behind the newest event, or quiet spells pile up delay.
+  try {
+    if (ev.length) {
+      const c = LV.rp.service.state.context, t = c.timer;
+      const need = ev[ev.length - 1].timestamp - c.baselineTime - 200;
+      if (t && typeof t.timeOffset === 'number' && t.timeOffset < need) t.timeOffset = need;
+    }
+  } catch (e) {}
+  lcVStatus_('Live' + (LV.pointOn ? ' · tap their screen to point at something' : ''));
 }
 async function sendLiveReply_() {
   const ta = document.getElementById('lcReply'); const body = (ta.value || '').trim();
@@ -2064,7 +2214,7 @@ async function sendLiveReply_() {
   pollLiveChat_(); loadLiveChats_();
 }
 async function endLiveChat_(id) {
-  if (!confirm('End this chat? It stays in the Inbox, and they can still write back there.')) return;
+  if (!confirm('End this chat? They get a message in Kora saying it has ended. It stays in the Inbox, and they can still write back there.')) return;
   await api('POST', '/api/livechat/' + encodeURIComponent(id) + '/end').catch(() => null);
   LC.open = null; if (LC.chatTimer) { clearInterval(LC.chatTimer); LC.chatTimer = null; }
   document.getElementById('lcChat').innerHTML = '<p class="lc-note">Chat ended. It\'s still in the Inbox.</p>';
