@@ -1218,22 +1218,25 @@ app.post('/api/hooks/ticket/:id/reply', requireApiKey, async (req, res) => {
 // User reply forwarded from the source app, keyed by external_id (the app's own ticket id).
 app.post('/api/hooks/ticketExtReply', requireApiKey, async (req, res) => {
   try {
-    const { externalId, fromEmail, fromName, body } = req.body;
+    const { externalId, fromEmail, fromName, body, imageUrl, imageUrls } = req.body;
     if (!externalId || !body) return res.json({ ok: false, reason: 'externalId and body required' });
     const ticket = await pool.query('SELECT * FROM tickets WHERE external_id=$1 AND app_id=$2', [externalId, req.app.id]);
     if (ticket.rows.length === 0) return res.json({ ok: false, reason: 'Ticket not found' });
     const id = ticket.rows[0].id;
+    // Screenshots on a follow-up reply (2026-12-21: they were dropped here,
+    // so a staff member's attachments never reached us).
+    const shots = normalizeImageUrls(imageUrls && imageUrls.length ? imageUrls : imageUrl);
     await pool.query(
-      `INSERT INTO ticket_messages (ticket_id, sender_type, sender_name, sender_email, body, source)
-       VALUES ($1,'user',$2,$3,$4,'app')`,
-      [id, fromName || fromEmail, fromEmail, body]
+      `INSERT INTO ticket_messages (ticket_id, sender_type, sender_name, sender_email, body, source, image_url, image_urls)
+       VALUES ($1,'user',$2,$3,$4,'app',$5,$6)`,
+      [id, fromName || fromEmail, fromEmail, body, shots[0] || null, shots.length ? shots : null]
     );
     await pool.query(`UPDATE tickets SET updated_at=NOW(), status='open' WHERE id=$1`, [id]);
     pushLiveChatMessage(ticket.rows[0], fromName || fromEmail, body);
     sendMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${req.app.name}] Reply on: ${ticket.rows[0].subject || '(no subject)'}`,
-      html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;"><p><strong>${fromName || ''}</strong> &lt;${fromEmail}&gt; replied:</p><div style="white-space:pre-wrap;background:#f9fafb;padding:12px;border-radius:6px;">${body}</div></div>`,
+      html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;"><p><strong>${fromName || ''}</strong> &lt;${fromEmail}&gt; replied:</p><div style="white-space:pre-wrap;background:#f9fafb;padding:12px;border-radius:6px;">${body}</div>${shots.filter(u => /^https?:/i.test(u)).map(u => `<p><a href="${u}"><img src="${u}" alt="Screenshot" style="max-width:100%;border-radius:6px;"></a></p>`).join('')}${shots.some(u => !/^https?:/i.test(u)) ? '<p>📎 Screenshot attached. Open the ticket to see it.</p>' : ''}</div>`,
       replyTo: fromEmail
     });
     res.json({ ok: true });
