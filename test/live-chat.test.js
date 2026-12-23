@@ -37,10 +37,17 @@ ok(/const sender = await chatNameOf\(admin\);/.test(srv) && /senderName: sender,
 ok(/app\.post\('\/api\/tickets\/:id\/reply', requireAdmin, \(req, res\) => adminReply\(req, res\)\)/.test(srv), 'Inbox reply still goes through the same reply');
 ok(/if \(r\.rowCount > 0\) await postAdminMessage\(req\.params\.id, req\.admin, LIVE_END_TEXT, \[\]\)/.test(srv) && /This chat has ended\./.test(srv), 'ending a chat tells them, once');
 ok(/app\.post\('\/api\/hooks\/ticketScreenShare', requireApiKey/.test(srv), 'studio apps say when a screen is shared');
-ok(/app\.post\('\/api\/livechat\/:id\/screen\/:action', requireAdmin/.test(srv) && /\{ watch: 'ssWatch', point: 'ssPoint', stop: 'ssStop', ask: 'ssAsk' \}/.test(srv), 'watch, point, stop and ask go to the studio app');
+ok(/app\.post\('\/api\/livechat\/:id\/screen\/:action', requireAdmin/.test(srv) && /\{ watch: 'ssWatch', point: 'ssPoint', stop: 'ssStop', ask: 'ssAsk', rtc: 'ssRtc', ice: 'ssIce' \}/.test(srv), 'watch, point, stop and ask go to the studio app');
 ok(srv.indexOf("app.use('/api/livechat/:id', scopeGuard") < srv.indexOf("app.post('/api/livechat/:id/screen/:action'"), 'studio limit applies to screens too');
 ok(/id="lcNameInput"/.test(html) && /function lcWatch_\(/.test(html) && /useVirtualDom: false/.test(html), 'page: name box and live screen viewer');
 ok(fs.existsSync(path.join(__dirname, '..', 'public', 'vendor', 'screen-view.min.js')), 'viewer library is served (not named rrweb, ad blockers block that)');
 
+// 🎙 Talk (2026-12-23)
+const sv = fs.readFileSync(path.join(__dirname, '..', 'public', 'vendor', 'screen-voice.js'), 'utf8');
+ok(/window\.ScreenVoice = /.test(sv), 'Talk module vendored');
+ok(srv.includes('rtcAfter: req.body && req.body.rtcAfter, msgs: req.body && req.body.msgs'), 'call messages passed to the studio app');
+{ const pg = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  ok(pg.includes('rtcAfter: LV.rtcLast') && pg.includes('<span id="lcVVoice"></span>'), 'viewer has Talk and picks up call messages');
+  ok(pg.includes('LV.voice.close()'), 'call ends with the share'); }
 console.log(fails ? `live-chat: ${fails} of ${n} FAILED` : `live-chat: all ${n} passed`);
 process.exit(fails ? 1 : 0);

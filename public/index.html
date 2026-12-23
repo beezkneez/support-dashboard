@@ -302,6 +302,8 @@
   .lc-row .last { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
   .lc-row .waiting { color: var(--warn); font-weight: 600; font-size: 12px; }
   .lc-thread { max-height: 55vh; overflow-y: auto; margin-bottom: 12px; }
+  /* 🎙 Talk (vendor/screen-voice.js) uses the studio app's colour names. */
+  #lcVVoice, #svModal { --card: var(--surface); --text-primary: var(--text); --line: var(--border); --green: var(--success); --red: var(--danger); }
   #lcViewer { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: flex; flex-direction: column; }
   #lcViewer .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
   #lcVStage { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 12px; }
@@ -2111,12 +2113,42 @@ function lcLoadRR_() {
   }).then(ok => { if (!ok) throw new Error("The screen viewer didn't load. If you use an ad blocker, allow this site."); return true; });
   return lcRR;
 }
+// 🎙 Talk (2026-12-23): a voice call with the person sharing. The same file
+// as the studio app's public/screen-voice.js; keep the two copies identical.
+let lcSV = null;
+function lcLoadVoice_() {
+  if (window.ScreenVoice) return Promise.resolve(true);
+  if (lcSV) return lcSV;
+  lcSV = new Promise((res) => {
+    const sc = document.createElement('script');
+    sc.src = BASE + '/vendor/screen-voice.js?v=1';
+    sc.onload = () => res(!!window.ScreenVoice);
+    sc.onerror = () => { lcSV = null; res(false); };
+    document.head.appendChild(sc);
+  });
+  return lcSV;
+}
+function lcVoiceStart_() {
+  if (!LV || LV.voice || !window.ScreenVoice || !window.ScreenVoice.supported()) return;
+  const host = document.getElementById('lcVVoice'); if (!host) return;
+  const chat = LV.chat, id = LV.id, url = '/api/livechat/' + encodeURIComponent(chat) + '/screen/';
+  LV.voice = window.ScreenVoice.create({
+    host, side: 'viewer', myName: LV.myName || 'Kronara support', otherName: () => (LV && LV.name) || 'They',
+    notify: (m) => lcVStatus_(m),
+    send: (msgs, done) => api('POST', url + 'rtc', { shareId: id, msgs }).then(j => done(j && j.ok ? null : ((j && j.reason) || "Couldn't reach them."))).catch(() => done("Couldn't reach them.")),
+    ice: (done) => api('POST', url + 'ice', { shareId: id }).then(j => done(j && j.ok ? j.iceServers : null)).catch(() => done(null)),
+  });
+}
 function lcWatch_(chatId, shareId) {
   lcCloseViewer_();
-  LV = { chat: chatId, id: shareId, last: 0, rp: null, poll: null, busy: false, w: 0, h: 0, scale: 1, pointOn: true };
+  LV = { chat: chatId, id: shareId, last: 0, rp: null, poll: null, busy: false, w: 0, h: 0, scale: 1, pointOn: true, rtcLast: 0, voice: null, name: '' };
+  const myNm = ((document.getElementById('lcNameInput') || {}).value || '').trim();
+  LV.myName = myNm ? myNm + ' (Kronara support)' : 'Kronara support';
+  lcLoadVoice_();
   const o = document.createElement('div'); o.id = 'lcViewer';
   o.innerHTML = '<div class="bar"><div style="flex:1 1 200px;min-width:0;"><div id="lcVTitle" style="font-weight:700;font-size:15px;">🖥 Screen</div>' +
     '<div id="lcVStatus" class="lc-note">Connecting…</div></div>' +
+    '<span id="lcVVoice"></span>' +
     '<button class="btn btn-ghost btn-sm" id="lcVPoint">👆 Tap to point: on</button>' +
     '<button class="btn btn-danger btn-sm" id="lcVStop">Stop sharing</button>' +
     '<button class="btn btn-primary btn-sm" id="lcVClose">Close</button></div>' +
@@ -2150,7 +2182,10 @@ function lcWatch_(chatId, shareId) {
 }
 function lcVStatus_(t) { const s = document.getElementById('lcVStatus'); if (s) s.textContent = t; }
 function lcVEmpty_(t) { const e = document.getElementById('lcVEmpty'); if (e) { e.textContent = t || ''; e.style.display = t ? 'flex' : 'none'; } }
-function lcVStopPoll_() { if (LV && LV.poll) { clearInterval(LV.poll); LV.poll = null; } }
+function lcVStopPoll_() {
+  if (LV && LV.voice) { try { LV.voice.close(); } catch (e) {} LV.voice = null; }
+  if (LV && LV.poll) { clearInterval(LV.poll); LV.poll = null; }
+}
 function lcCloseViewer_() {
   if (LV) { lcVStopPoll_(); try { LV.rp && LV.rp.destroy && LV.rp.destroy(); } catch (e) {} }
   LV = null;
@@ -2170,7 +2205,7 @@ async function lcVTick_() {
   if (!LV || LV.busy) return;
   LV.busy = true;
   const id = LV.id;
-  const r = await api('POST', '/api/livechat/' + encodeURIComponent(LV.chat) + '/screen/watch', { shareId: id, after: LV.last }).catch(() => null);
+  const r = await api('POST', '/api/livechat/' + encodeURIComponent(LV.chat) + '/screen/watch', { shareId: id, after: LV.last, rtcAfter: LV.rtcLast || 0 }).catch(() => null);
   if (!LV || LV.id !== id) return;
   LV.busy = false;
   if (!r || !r.ok) { lcVStatus_((r && r.reason) || 'Connection problem.'); return; }
@@ -2182,6 +2217,10 @@ async function lcVTick_() {
   if (s.status !== 'live') { lcVStatus_('Sharing has ended.'); if (!LV.rp) lcVEmpty_('Sharing has ended.'); lcVStopPoll_(); return; }
   const ev = r.events || [];
   LV.last = r.last || LV.last;
+  LV.name = s.sharerName || '';
+  lcVoiceStart_();
+  if (r.rtcLast != null) LV.rtcLast = r.rtcLast;
+  if (r.rtc && r.rtc.length && LV.voice) LV.voice.receive(r.rtc);
   if (!LV.rp) {
     if (!ev.some(e => e.type === 2)) { lcVStatus_('Live. Waiting for their screen…'); lcVEmpty_('Waiting for their screen to come through…'); return; }
     const meta = ev.filter(e => e.type === 4)[0];

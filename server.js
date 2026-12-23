@@ -1950,7 +1950,9 @@ app.post('/api/hooks/ticketScreenShare', requireApiKey, async (req, res) => {
 });
 app.post('/api/livechat/:id/screen/:action', requireAdmin, async (req, res) => {
   try {
-    const action = { watch: 'ssWatch', point: 'ssPoint', stop: 'ssStop', ask: 'ssAsk' }[req.params.action];
+    // rtc / ice: 🎙 Talk, a voice call during the share (2026-12-23); the call
+    // itself goes browser to browser, only its set-up messages pass through.
+    const action = { watch: 'ssWatch', point: 'ssPoint', stop: 'ssStop', ask: 'ssAsk', rtc: 'ssRtc', ice: 'ssIce' }[req.params.action];
     if (!action) return res.status(404).json({ ok: false, reason: 'Not found' });
     const t = (await pool.query(
       `SELECT t.*, a.api_key AS app_api_key, a.callback_url AS app_callback_url FROM tickets t LEFT JOIN apps a ON a.id=t.app_id WHERE t.id=$1`,
@@ -1964,7 +1966,8 @@ app.post('/api/livechat/:id/screen/:action', requireAdmin, async (req, res) => {
     const r = await fetch(base.replace(/\/$/, '') + '/api/hooks/' + action, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': t.app_api_key },
       body: JSON.stringify({ ticketId: t.external_id, shareId, after: req.body && req.body.after,
-        x: req.body && req.body.x, y: req.body && req.body.y, by: name, viewerName: name, byName: name + ' (Kronara support)' }),
+        x: req.body && req.body.x, y: req.body && req.body.y, by: name, viewerName: name, byName: name + ' (Kronara support)',
+        rtcAfter: req.body && req.body.rtcAfter, msgs: req.body && req.body.msgs }),
       signal: AbortSignal.timeout(10000),
     });
     const j = await r.json().catch(() => ({ ok: false, reason: "The studio's app didn't answer." }));
