@@ -49,5 +49,7 @@ ok(srv.includes('rtcAfter: req.body && req.body.rtcAfter, msgs: req.body && req.
 { const pg = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   ok(pg.includes('rtcAfter: LV.rtcLast') && pg.includes('<span id="lcVVoice"></span>'), 'viewer has Talk and picks up call messages');
   ok(pg.includes('LV.voice.close()'), 'call ends with the share'); }
+{ const pg2 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  ok(pg2.includes('Request screen share + voice') && /LV\.autoTalk && !LV\.autoCalled/.test(pg2), 'one tap asks for screen + voice and rings once the screen is up'); }
 console.log(fails ? `live-chat: ${fails} of ${n} FAILED` : `live-chat: all ${n} passed`);
 process.exit(fails ? 1 : 0);

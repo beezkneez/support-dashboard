@@ -2091,13 +2091,15 @@ function lcNameChanged_() {
 function lcScreenBtn_(c) {
   const s = c && c.screen;
   if (s && s.status === 'live') return '<button class="btn btn-primary btn-sm" onclick="lcWatch_(\'' + c.id + '\',' + Number(s.id) + ')">🖥 Watch screen</button>';
-  if (s && s.status === 'asked') return '<button class="btn btn-ghost btn-sm" onclick="lcWatch_(\'' + c.id + '\',' + Number(s.id) + ')">🖥 Asked to see screen…</button>';
-  return '<button class="btn btn-ghost btn-sm" onclick="lcAskScreen_(\'' + c.id + '\')">🖥 Ask to see their screen</button>';
+  if (s && s.status === 'asked') return '<button class="btn btn-ghost btn-sm" onclick="lcWatch_(\'' + c.id + '\',' + Number(s.id) + ',{talk:true})">🖥🎙 Asked for screen + voice…</button>';
+  // One tap for the person who can't find Share my screen (Jud 2026-12-23):
+  // they get the ask, and once they share, a voice call rings them too.
+  return '<button class="btn btn-primary btn-sm" onclick="lcAskScreen_(\'' + c.id + '\')" title="They get a popup to share their screen; once they do, a voice call rings them too">🖥🎙 Request screen share + voice</button>';
 }
 async function lcAskScreen_(id) {
   const r = await api('POST', '/api/livechat/' + encodeURIComponent(id) + '/screen/ask', {}).catch(() => null);
   if (!r || !r.ok) { alert((r && r.reason) || "Couldn't ask. Try again."); return; }
-  lcWatch_(id, r.share.id);
+  lcWatch_(id, r.share.id, { talk: true });
 }
 let LV = null;
 let lcRR = null;
@@ -2121,7 +2123,7 @@ function lcLoadVoice_() {
   if (lcSV) return lcSV;
   lcSV = new Promise((res) => {
     const sc = document.createElement('script');
-    sc.src = BASE + '/vendor/screen-voice.js?v=1';
+    sc.src = BASE + '/vendor/screen-voice.js?v=2';
     sc.onload = () => res(!!window.ScreenVoice);
     sc.onerror = () => { lcSV = null; res(false); };
     document.head.appendChild(sc);
@@ -2138,10 +2140,12 @@ function lcVoiceStart_() {
     send: (msgs, done) => api('POST', url + 'rtc', { shareId: id, msgs }).then(j => done(j && j.ok ? null : ((j && j.reason) || "Couldn't reach them."))).catch(() => done("Couldn't reach them.")),
     ice: (done) => api('POST', url + 'ice', { shareId: id }).then(j => done(j && j.ok ? j.iceServers : null)).catch(() => done(null)),
   });
+  // Asked for screen + voice: ring them as soon as the screen is up.
+  if (LV.autoTalk && !LV.autoCalled && LV.voice.call) { LV.autoCalled = true; LV.voice.call(); lcVStatus_('Calling them by voice…'); }
 }
-function lcWatch_(chatId, shareId) {
+function lcWatch_(chatId, shareId, opts) {
   lcCloseViewer_();
-  LV = { chat: chatId, id: shareId, last: 0, rp: null, poll: null, busy: false, w: 0, h: 0, scale: 1, pointOn: true, rtcLast: 0, voice: null, name: '' };
+  LV = { chat: chatId, id: shareId, last: 0, rp: null, poll: null, busy: false, w: 0, h: 0, scale: 1, pointOn: true, rtcLast: 0, voice: null, name: '', autoTalk: !!(opts && opts.talk), autoCalled: false };
   const myNm = ((document.getElementById('lcNameInput') || {}).value || '').trim();
   LV.myName = myNm ? myNm + ' (Kronara support)' : 'Kronara support';
   lcLoadVoice_();

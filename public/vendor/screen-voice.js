@@ -260,6 +260,7 @@
       close: function () { if (C) hang("bye", "ended"); else closePopup(); if (o.host) o.host.innerHTML = ""; o.host = null; },
       state: function () { return state; },
       setHost: function (h) { o.host = h; draw(); },
+      call: function () { if (state === "idle") call(); },   // start a call without the Talk tap (support desk: screen + voice)
       supported: supported,
     };
   }
