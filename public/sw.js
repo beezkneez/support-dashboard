@@ -59,9 +59,12 @@ self.addEventListener('notificationclick', e => {
   const url = (e.notification.data && e.notification.data.url) || '/';
   e.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-      for (const c of list) {
-        if ('focus' in c) { c.navigate(url); return c.focus(); }
-      }
+      // Only a whole window, never the support frame inside the Kronara
+      // dashboard: sending that frame to '/' loaded the dashboard inside
+      // itself (Jud 2026-12-23).
+      const top = list.filter(c => c.frameType !== 'nested' && 'focus' in c);
+      const c = top.find(x => new URL(x.url).pathname === new URL(url, self.location.origin).pathname) || top[0];
+      if (c) { if ('navigate' in c) c.navigate(url).catch(() => {}); return c.focus(); }
       return clients.openWindow(url);
     })
   );
