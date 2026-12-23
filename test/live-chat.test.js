@@ -51,5 +51,9 @@ ok(srv.includes('rtcAfter: req.body && req.body.rtcAfter, msgs: req.body && req.
   ok(pg.includes('LV.voice.close()'), 'call ends with the share'); }
 { const pg2 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   ok(pg2.includes('Request screen share + voice') && /LV\.autoTalk && !LV\.autoCalled/.test(pg2), 'one tap asks for screen + voice and rings once the screen is up'); }
+{ const pg3 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const ar = fs.readFileSync(path.join(__dirname, '..', 'public', 'vendor', 'auto-refresh.js'), 'utf8'); new Function(ar);
+  ok(/app\.get\('\/__build'/.test(srv) && srv.indexOf("app.get('/__build'") < srv.indexOf('app.use(express.static'), 'build id route');
+  ok(/const REFRESH = \{ dashboard: .*tickets: .*requests: /.test(pg3) && pg3.includes("buildUrl: BASE + '/__build'"), 'overview, Inbox and Requests refresh themselves; new versions switch over'); }
 console.log(fails ? `live-chat: ${fails} of ${n} FAILED` : `live-chat: all ${n} passed`);
 process.exit(fails ? 1 : 0);

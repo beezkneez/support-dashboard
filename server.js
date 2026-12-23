@@ -28,6 +28,11 @@ app.get('/facebook-ads/callback', require('./lib/adsRelay').relayHandler(
 app.use(express.json({ limit: '25mb' }));
 app.use(cookieParser());
 app.use(cors({ origin: true, credentials: true }));
+// Which build is running, so an open page notices a new version and switches
+// over at its next page change (public/vendor/auto-refresh.js). Not under
+// /api, so the dashboard passes it to every signed-in role; no data in it.
+const BUILD_ID = process.env.RAILWAY_DEPLOYMENT_ID || String(Date.now());
+app.get('/__build', (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ build: BUILD_ID }); });
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Request logging
