@@ -469,6 +469,7 @@
           <option value="all">Everyone's</option>
           <option value="mine">Mine to answer</option>
           <option value="studio">With a studio</option>
+          <option value="assigned_me">Passed to me</option>
         </select>
         <select id="filterApp" onchange="loadTickets()"></select>
         <select id="filterType" onchange="loadTickets()">
@@ -1082,7 +1083,8 @@ async function loadTickets() {
   const queue = (document.getElementById('filterQueue') || {}).value || 'all';
 
   if (status !== 'all') params.set('status', status);
-  if (queue !== 'all') params.set('queue', queue);
+  if (queue === 'assigned_me') params.set('assigned', 'me');
+  else if (queue !== 'all') params.set('queue', queue);
   if (appSlug !== 'all') params.set('app', appSlug);
   if (type !== 'all') params.set('type', type);
   if (search) params.set('search', search);
@@ -1113,6 +1115,7 @@ function renderTicketList(containerId, tickets) {
         <span class="preview">${esc((t.first_message || '').substring(0, 60))}</span>
       </div>
       <div class="meta">
+        ${t.assigned_name ? `<span title="Passed to ${esc(t.assigned_name)}" style="font-weight:700;color:var(--accent);">👤 ${esc(t.assigned_name)}</span>` : ''}
         <span>${esc(t.from_name || t.from_email)}</span>
         <span class="status-badge status-${t.status}">${t.status.replace('_', ' ')}</span>
         <span class="priority-badge priority-${t.priority}">${t.priority}</span>
@@ -1170,6 +1173,26 @@ async function forwardTicket(id) {
   openTicket(id);
 }
 
+// Pass a ticket to a teammate (Jud, 2026-12-24). The picker lists everyone
+// who can open this ticket; they get a push ("passed you a ticket") and a
+// note goes on the ticket saying who passed it.
+async function loadAssignees_(id, current) {
+  const sel = document.getElementById('assignSelect'); if (!sel) return;
+  const r = await api('GET', '/api/tickets/' + encodeURIComponent(id) + '/assignees').catch(() => null);
+  if (!r || !r.ok || document.getElementById('assignSelect') !== sel) return;
+  sel.innerHTML = '<option value="">' + (current ? '👤 Assigned (change…)' : '👤 Assign to…') + '</option>' +
+    r.people.map(p => '<option value="' + p.id + '"' + (p.id === current ? ' selected' : '') + '>' + esc(p.name) + (p.id === r.me ? ' (me)' : '') + '</option>').join('') +
+    (current ? '<option value="none">Nobody (take it off them)</option>' : '');
+}
+async function assignTicket_(id, sel) {
+  const v = sel.value; if (!v) return;
+  sel.disabled = true;
+  const r = await api('POST', '/api/tickets/' + encodeURIComponent(id) + '/assign', { adminId: v === 'none' ? null : Number(v) }).catch(() => null);
+  sel.disabled = false;
+  if (!r || !r.ok) { alert((r && r.reason) || "Couldn't assign it. Try again."); return; }
+  openTicket(id);
+}
+
 async function openTicket(id) {
   showPage('ticketDetail');
   const el = document.getElementById('ticketDetail');
@@ -1209,6 +1232,9 @@ async function openTicket(id) {
           ${['low','normal','high','urgent'].map(p =>
             `<option value="${p}" ${p===t.priority?'selected':''}>${p}</option>`
           ).join('')}
+        </select>
+        <select id="assignSelect" onchange="assignTicket_('${t.id}', this)" style="font-size:13px;" title="Pass this ticket to a teammate; they get a notification">
+          <option value="">${t.assigned_name ? '👤 ' + esc(t.assigned_name) : '👤 Assign to…'}</option>
         </select>
         ${t.forwarded_at
           ? `<span class="fwd-badge" title="Passed to the studio's own admin">→ with the studio</span>`
@@ -1267,6 +1293,7 @@ async function openTicket(id) {
     </div>
   `;
   clearShots('reply');
+  loadAssignees_(t.id, t.assigned_admin_id || null);
 }
 
 // ── Multi-screenshot attach, shared by the ticket-reply and feature-request-
@@ -3036,6 +3063,7 @@ async function loadPushSettings() {
     row('push_user_reply', 'Push me when someone replies', 'A reply on a ticket you are already in.') +
     (canSee('uptime') ? row('push_uptime', 'Push me when a site goes down', 'And again when it is back up. Same moments as the uptime emails.') : '') +
     (canSee('korahealth') ? row('push_kora', 'Push me when Kora needs attention', 'New thumbs-down answers, or help topics that went out of date. Checked daily at 5pm, with a weekly reminder while topics stay out of date.') : '') +
+    (canSee('tickets') ? row('push_assigned', 'Push me when a ticket is passed to me', 'When a teammate assigns you a ticket in the Inbox.') : '') +
     row('email_new_ticket', 'Email me as well', 'Independent of push. Off means push only.') +
     (r.enabled ? '' : '<p style="font-size:12.5px;color:var(--danger,#b91c1c);margin-top:8px;">Push is not configured on the server (VAPID keys unset) — email only until it is.</p>');
 

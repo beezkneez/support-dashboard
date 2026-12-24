@@ -448,6 +448,12 @@ async function initDB() {
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_uptime BOOLEAN DEFAULT TRUE`).catch(()=>{});
     // Kora health alerts (2026-11-19): the hourly check's last reading per studio.
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_kora BOOLEAN DEFAULT TRUE`).catch(()=>{});
+    // Passing a ticket to a teammate (Jud, 2026-12-24): who it is with, and
+    // their own switch for the push that says so.
+    await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_assigned BOOLEAN DEFAULT TRUE`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS assigned_admin_id INTEGER`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS assigned_by TEXT`).catch(()=>{});
     await client.query(`CREATE TABLE IF NOT EXISTS kora_health_state (
       app_id INTEGER PRIMARY KEY, stale_count INTEGER NOT NULL DEFAULT 0, bad_count INTEGER NOT NULL DEFAULT 0,
       stale_topics TEXT, checked_at TIMESTAMPTZ, last_stale_alert_at TIMESTAMPTZ)`).catch((e) => console.error('[kora health] state table:', e.message));
@@ -1610,6 +1616,8 @@ app.get('/api/tickets', requireAdmin, async (req, res) => {
     } else if (queue === 'studio') {
       where.push(`(t.forwarded_at IS NOT NULL OR t.destination='studio')`);
     }
+    // Passed to me by a teammate.
+    if (req.query.assigned === 'me') { where.push(`t.assigned_admin_id=$${idx++}`); params.push(req.admin.id); }
     if (appSlug && appSlug !== 'all') {
       where.push(`a.slug=$${idx++}`);
       params.push(appSlug);
@@ -1630,6 +1638,7 @@ app.get('/api/tickets', requireAdmin, async (req, res) => {
 
     const result = await pool.query(
       `SELECT t.*, a.name as app_name, a.slug as app_slug, a.color as app_color,
+              (SELECT COALESCE(NULLIF(u.chat_name,''), u.name, u.email) FROM admin_users u WHERE u.id=t.assigned_admin_id) as assigned_name,
               (SELECT COUNT(*) FROM ticket_messages m WHERE m.ticket_id=t.id) as message_count,
               (SELECT body FROM ticket_messages m WHERE m.ticket_id=t.id ORDER BY m.created_at ASC LIMIT 1) as first_message
        FROM tickets t
@@ -1657,7 +1666,8 @@ app.get('/api/tickets/:id', requireAdmin, async (req, res) => {
     const { id } = req.params;
 
     const ticket = await pool.query(
-      `SELECT t.*, a.name as app_name, a.slug as app_slug, a.color as app_color
+      `SELECT t.*, a.name as app_name, a.slug as app_slug, a.color as app_color,
+              (SELECT COALESCE(NULLIF(u.chat_name,''), u.name, u.email) FROM admin_users u WHERE u.id=t.assigned_admin_id) as assigned_name
        FROM tickets t LEFT JOIN apps a ON a.id=t.app_id WHERE t.id=$1`,
       [id]
     );
@@ -1680,6 +1690,66 @@ app.get('/api/tickets/:id', requireAdmin, async (req, res) => {
     res.json({ ok: false, reason: 'Server error' });
   }
 });
+
+// ── Passing a ticket to a teammate (Jud, 2026-12-24) ──
+// Who can take this ticket: everyone who can open the Inbox and this studio.
+// Dashboard staff appear once they have opened the dashboard (that is when
+// their account here is made).
+async function ticketAssignees(ticket) {
+  const host = hostOf(ticket.callback_url);
+  const rows = (await pool.query(
+    `SELECT id, email, COALESCE(NULLIF(chat_name,''), name, email) AS name, dashboard_pages, dashboard_hosts FROM admin_users ORDER BY 3`)).rows;
+  return rows.filter(a => (a.dashboard_pages == null || String(a.dashboard_pages).split(',').includes('tickets'))
+    && (a.dashboard_hosts == null || !host || String(a.dashboard_hosts).split(',').includes(host)))
+    .map(a => ({ id: a.id, name: a.name, email: a.email }));
+}
+app.get('/api/tickets/:id/assignees', requireAdmin, async (req, res) => {
+  try {
+    const t = (await pool.query(`SELECT id, callback_url FROM tickets WHERE id=$1`, [req.params.id])).rows[0];
+    if (!t) return res.json({ ok: false, reason: 'Not found' });
+    res.json({ ok: true, people: await ticketAssignees(t), me: req.admin.id });
+  } catch (e) { console.error('[assignees]', e); res.json({ ok: false, reason: 'Server error' }); }
+});
+app.post('/api/tickets/:id/assign', requireAdmin, async (req, res) => {
+  try {
+    const t = (await pool.query(`SELECT * FROM tickets WHERE id=$1`, [req.params.id])).rows[0];
+    if (!t) return res.json({ ok: false, reason: 'Not found' });
+    const to = req.body && req.body.adminId ? parseInt(req.body.adminId, 10) : null;
+    const by = await chatNameOf(req.admin).catch(() => req.admin.name || req.admin.email);
+    if (!to) {
+      await pool.query(`UPDATE tickets SET assigned_admin_id=NULL, assigned_at=NULL, assigned_by=NULL WHERE id=$1`, [t.id]);
+      if (t.assigned_admin_id) await pool.query(`INSERT INTO ticket_notes (ticket_id, admin_id, body) VALUES ($1,$2,$3)`, [t.id, req.admin.id, '👤 ' + by + ' took it off ' + ((await pool.query(`SELECT COALESCE(NULLIF(chat_name,''), name, email) n FROM admin_users WHERE id=$1`, [t.assigned_admin_id])).rows[0] || { n: 'them' }).n + '.']);
+      return res.json({ ok: true, assigned: null });
+    }
+    const who = (await ticketAssignees(t)).find(p => p.id === to);
+    if (!who) return res.json({ ok: false, reason: "They can't open this ticket. Give them the Inbox (and this business) on the Team page first." });
+    if (t.assigned_admin_id === to) return res.json({ ok: true, assigned: who, same: true });
+    await pool.query(`UPDATE tickets SET assigned_admin_id=$2, assigned_at=NOW(), assigned_by=$3 WHERE id=$1`, [t.id, to, by]);
+    const note = String((req.body && req.body.note) || '').trim().slice(0, 1000);
+    await pool.query(`INSERT INTO ticket_notes (ticket_id, admin_id, body) VALUES ($1,$2,$3)`,
+      [t.id, req.admin.id, '👤 ' + by + ' passed this to ' + who.name + (note ? ': ' + note : '.')]);
+    if (to !== req.admin.id) pushToAdmin(to, '👤 ' + by + ' passed you a ticket', (t.subject || 'A ticket') + (note ? ' · ' + note : ''), '/#tickets', 'assigned').catch(() => {});
+    res.json({ ok: true, assigned: who });
+  } catch (e) { console.error('[assign]', e); res.json({ ok: false, reason: 'Server error' }); }
+});
+// One person's devices, if their switch for this category is on.
+async function pushToAdmin(adminId, title, body, url, category) {
+  if (!PUSH_READY) return;
+  const col = { assigned: 'push_assigned' }[category];
+  const subs = (await pool.query(
+    `SELECT s.* FROM push_subscriptions s JOIN admin_users a ON a.id=s.admin_id
+      WHERE s.admin_id=$1 ${col ? `AND COALESCE(a.${col}, TRUE) = TRUE` : ''}`, [adminId])).rows;
+  await Promise.all(subs.map(async (s) => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+        JSON.stringify({ title, body: String(body || '').slice(0, 180), url: url || '/', category: category || null }));
+      await pool.query(`UPDATE push_subscriptions SET last_ok = NOW() WHERE id = $1`, [s.id]).catch(() => {});
+    } catch (err) {
+      const code = err && err.statusCode;
+      if (code === 404 || code === 410 || code === 403) await pool.query(`DELETE FROM push_subscriptions WHERE id = $1`, [s.id]).catch(() => {});
+    }
+  }));
+}
 
 // Admin replies to a ticket
 app.post('/api/tickets/:id/reply', requireAdmin, (req, res) => adminReply(req, res));
@@ -2122,6 +2192,7 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
               COALESCE(push_user_reply,TRUE) AS push_user_reply,
               COALESCE(push_uptime,TRUE) AS push_uptime,
               COALESCE(push_kora,TRUE) AS push_kora,
+              COALESCE(push_assigned,TRUE) AS push_assigned,
               COALESCE(email_new_ticket,TRUE) AS email_new_ticket
          FROM admin_users WHERE id=$1`, [req.admin.id]);
     res.json({ ok: true, enabled: PUSH_READY, devices: r.rows, prefs: a.rows[0] || {} });
@@ -2134,7 +2205,7 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
 // new ticket but not an email, or both, or neither while you are away.
 app.post('/api/push/prefs', requireAdmin, async (req, res) => {
   try {
-    const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'email_new_ticket'];
+    const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'push_assigned', 'email_new_ticket'];
     const sets = [], vals = [];
     for (const k of allowed) {
       if (typeof req.body[k] === 'boolean') { sets.push(`${k}=$${sets.length + 1}`); vals.push(req.body[k]); }

@@ -35,7 +35,7 @@ ok(msUntilNextRun(at('2026-11-19T06:00:00Z')) === 17 * 3600000, 'midnight: 17 ho
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
 const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 ok(/kora: 'push_kora'/.test(server) && /kora: \['korahealth'\]/.test(server), 'pushes go only to people who can open Kora Health, and each can mute them');
-ok(/'push_uptime', 'push_kora', 'email_new_ticket'/.test(server) && /COALESCE\(push_kora,TRUE\) AS push_kora/.test(server), 'the mute switch reads and saves');
+ok(/'push_uptime', 'push_kora', ('push_assigned', )?'email_new_ticket'/.test(server) && /COALESCE\(push_kora,TRUE\) AS push_kora/.test(server), 'the mute switch reads and saves');
 ok(/koraAlert\.msUntilNextRun\(\)/.test(server) &&/pg_try_advisory_lock\(\$1\) AS ok', \[koraAlert\.LOCK_KEY\]/.test(server), 'daily at 5pm, one checker at a time');
 ok(/if \(req\.query\.summary\)/.test(server), 'the badge reads the stored reading (same route the control plane already allows)');
 ok(/id="koraBadge"/.test(page) && /function refreshKoraBadge_\(\)/.test(page) && /row\('push_kora'/.test(page), 'menu badge and push setting on the page');
