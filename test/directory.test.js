@@ -213,3 +213,13 @@ setTimeout(async () => {
     process.exit(1);
   }
 }, 300);
+
+// The Business directory page is read only (Jud, 2026-12-24): no Add Tenant,
+// no old $39/$79 plans, and a staging copy is labelled as one.
+{ const pg = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const a = require('assert');
+  a.ok(!pg.includes('Starter ($39/mo)') && !pg.includes('addTenant(') && !pg.includes('saveTenantStripe('), 'old plans, Add Tenant and Stripe link are gone');
+  const lbl = new Function(pg.match(/function tenantHost_\(u\) \{[^\n]*\}/)[0] + pg.match(/function tenantLabel_\(t\) \{[\s\S]*?\n\}/)[0] + '; return tenantLabel_;')();
+  a.strictEqual(lbl({ name: 'Aradia Fitness YEG', base_url: 'https://staging.kronara.app' }), 'Staging (copy of Aradia Fitness YEG)');
+  a.strictEqual(lbl({ name: 'Aradia Fitness YEG', base_url: 'https://aradiafitness.app' }), 'Aradia Fitness YEG');
+  console.log('directory page: read only, staging labelled'); }

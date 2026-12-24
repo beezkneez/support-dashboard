@@ -615,104 +615,17 @@
     <!-- ── Settings Page ── -->
     <!-- ── Tenants Page ── -->
     <div id="pageTenants" class="hidden">
-      <h1 class="page-title">Tenants</h1>
-
-      <!-- Add Tenant -->
-      <div class="card">
-        <h3 style="margin-bottom:12px;">Add Tenant</h3>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-bottom:10px;">
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Business Name *</label>
-            <input id="newTenantName" placeholder="Studio Name" style="width:100%;">
-          </div>
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Slug</label>
-            <input id="newTenantSlug" placeholder="studio-name" style="width:100%;">
-          </div>
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Owner Email</label>
-            <input id="newTenantEmail" type="email" placeholder="owner@studio.com" style="width:100%;">
-          </div>
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">App</label>
-            <select id="newTenantApp" style="width:100%;"></select>
-          </div>
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Plan</label>
-            <select id="newTenantPlan" style="width:100%;">
-              <option value="starter">Starter ($39/mo)</option>
-              <option value="studio">Studio ($79/mo)</option>
-              <option value="enterprise">Enterprise (Custom)</option>
-            </select>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button class="btn btn-primary" onclick="addTenant()">Add Tenant</button>
-          <div id="addTenantMsg" style="font-size:13px;"></div>
-        </div>
-      </div>
-
-      <!-- Tenant List -->
+      <h1 class="page-title">Business directory</h1>
+      <!-- Every studio that checks in with support (Jud, 2026-12-24). Read only:
+           adding a business, plans and billing live on the dashboard
+           (All businesses, Billing & promos), so the old Add Tenant form,
+           its $39/$79 plans and the Stripe link were taken off. -->
+      <p style="font-size:13px;color:var(--muted);margin:-4px 0 14px;">
+        Every business whose app is connected to support, with its address and when it last checked in.
+        To add a business or change its billing, use <strong>All businesses</strong> and <strong>Billing &amp; promos</strong> on the dashboard.
+      </p>
       <div class="card" style="padding:0;overflow:hidden;">
-        <div style="padding:16px 20px;border-bottom:1px solid var(--border);">
-          <h3 style="margin:0;">All Tenants</h3>
-        </div>
         <div id="tenantsList"></div>
-      </div>
-
-      <!-- Tenant Detail (edit/stripe link) -->
-      <div id="tenantDetail" class="card hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-          <h3 id="tenantDetailName" style="margin:0;">Tenant</h3>
-          <button class="btn btn-ghost btn-sm" onclick="closeTenantDetail()">Close</button>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Business Name</label>
-            <input id="editTenantName" style="width:100%;">
-          </div>
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Owner Email</label>
-            <input id="editTenantEmail" style="width:100%;">
-          </div>
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Plan</label>
-            <select id="editTenantPlan" style="width:100%;">
-              <option value="starter">Starter</option>
-              <option value="studio">Studio</option>
-              <option value="enterprise">Enterprise</option>
-            </select>
-          </div>
-          <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Slug</label>
-            <input id="editTenantSlug" style="width:100%;">
-          </div>
-        </div>
-
-        <!-- Stripe Link Section -->
-        <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:16px;">
-          <h4 style="margin-bottom:8px;">Stripe Billing</h4>
-          <div style="display:flex;gap:8px;align-items:flex-end;">
-            <div style="flex:1;">
-              <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Stripe Customer ID</label>
-              <input id="editTenantStripe" placeholder="cus_xxxxxxxxx" style="width:100%;font-family:monospace;">
-            </div>
-            <button class="btn btn-primary btn-sm" onclick="saveTenantStripe()">Link</button>
-          </div>
-          <div id="tenantStripeStatus" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
-        </div>
-
-        <!-- Notes -->
-        <div>
-          <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Notes</label>
-          <textarea id="editTenantNotes" placeholder="Internal notes about this tenant..." style="min-height:60px;"></textarea>
-        </div>
-
-        <div style="display:flex;gap:8px;margin-top:12px;">
-          <button class="btn btn-primary" onclick="saveTenantEdits()">Save Changes</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteTenant()" style="margin-left:auto;">Delete</button>
-          <div id="editTenantMsg" style="font-size:13px;align-self:center;"></div>
-        </div>
       </div>
     </div>
 
@@ -1522,8 +1435,6 @@ async function addApp() {
 }
 
 // ── Tenants ────────────────────────────────────────────────────────
-let _tenants = [];
-let _editTenantId = null;
 
 // ── Kora Health ────────────────────────────────────────────────────
 async function loadKoraHealth() {
@@ -1650,143 +1561,35 @@ async function queueKoraFix() {
   }
 }
 
+// The address a business is reached at, without https://.
+function tenantHost_(u) { try { return new URL(u).host; } catch (e) { return String(u || '').replace(/^https?:\/\//, '').replace(/\/.*$/, ''); } }
+// A staging copy runs on a copy of a real business's data, so it checks in
+// under that business's name. Say so, or the two look like duplicates.
+function tenantLabel_(t) {
+  const h = tenantHost_(t.base_url);
+  return /^staging\./i.test(h) ? 'Staging (copy of ' + (t.name || 'a business') + ')' : (t.name || h || 'Unnamed');
+}
 async function loadTenants() {
   const r = await api('GET', '/api/tenants');
-  if (!r.ok) return;
-  _tenants = r.tenants;
-
-  // Populate app dropdown for new tenant form
-  const appSelect = document.getElementById('newTenantApp');
-  if (appSelect && STATE.apps.length > 0) {
-    appSelect.innerHTML = '<option value="">— Select App —</option>' +
-      STATE.apps.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
-  }
-
   const el = document.getElementById('tenantsList');
-  if (r.tenants.length === 0) {
-    el.innerHTML = '<div class="empty-state"><h3>No tenants yet</h3><p>Add your first tenant above.</p></div>';
-    return;
-  }
-
-  el.innerHTML = r.tenants.map(t => {
-    const planColors = { starter: 'var(--warn)', studio: 'var(--accent)', enterprise: 'var(--success)' };
-    const planColor = planColors[t.plan_name] || 'var(--muted)';
-    const hasStripe = t.stripe_customer_id ? '<span style="color:var(--success);font-size:11px;">Stripe linked</span>' : '<span style="color:var(--muted);font-size:11px;">No Stripe</span>';
+  if (!r.ok) { el.innerHTML = '<div class="empty-state"><p>Couldn\'t load the directory.</p></div>'; return; }
+  const rows = (r.tenants || []).filter(t => t.base_url);
+  if (!rows.length) { el.innerHTML = '<div class="empty-state"><h3>No businesses connected yet</h3><p>A business shows here once its app checks in with support.</p></div>'; return; }
+  rows.sort((x, y) => (/^staging\./i.test(tenantHost_(x.base_url)) - /^staging\./i.test(tenantHost_(y.base_url))) || tenantLabel_(x).localeCompare(tenantLabel_(y)));
+  el.innerHTML = rows.map(t => {
+    const host = tenantHost_(t.base_url), mhost = t.member_url ? tenantHost_(t.member_url) : '';
+    const seen = t.last_seen_at ? new Date(t.last_seen_at) : null;
+    const fresh = seen && Date.now() - seen.getTime() < 24 * 3600 * 1000;
     return `
-      <div class="ticket-row" onclick="openTenantDetail(${t.id})">
-        <span class="app-dot" style="background:${t.app_color || '#6366f1'}" title="${esc(t.app_name || '')}"></span>
+      <div class="ticket-row" style="cursor:default;">
+        <span class="app-dot" style="background:${fresh ? 'var(--success)' : 'var(--muted)'}" title="${fresh ? 'Checked in today' : 'Not seen today'}"></span>
         <div class="subject">
-          ${esc(t.name)}
-          <span class="preview">${esc(t.owner_email || '')}</span>
+          ${esc(tenantLabel_(t))}
+          <span class="preview"><a href="${esc(t.base_url)}" target="_blank" rel="noopener">${esc(host)}</a>${mhost && mhost !== host ? ' · members: <a href="' + esc(t.member_url) + '" target="_blank" rel="noopener">' + esc(mhost) + '</a>' : ''}</span>
         </div>
-        <div class="meta">
-          <span style="color:${planColor};font-weight:600;font-size:12px;text-transform:capitalize;">${t.plan_name || 'starter'}</span>
-          ${hasStripe}
-          <span>${esc(t.app_name || '')}</span>
-          <span>${timeAgo(t.created_at)}</span>
-        </div>
+        <div class="meta"><span>${seen ? 'checked in ' + timeAgo(t.last_seen_at) : 'never checked in'}</span></div>
       </div>`;
   }).join('');
-}
-
-async function addTenant() {
-  const name = document.getElementById('newTenantName').value.trim();
-  const slug = document.getElementById('newTenantSlug').value.trim();
-  const email = document.getElementById('newTenantEmail').value.trim();
-  const appId = document.getElementById('newTenantApp').value;
-  const plan = document.getElementById('newTenantPlan').value;
-  const msgEl = document.getElementById('addTenantMsg');
-
-  if (!name) { msgEl.textContent = 'Name required'; msgEl.style.color = 'var(--danger)'; return; }
-
-  const r = await api('POST', '/api/tenants', {
-    name, slug, ownerEmail: email, appId: appId || null, planName: plan
-  });
-  if (r.ok) {
-    msgEl.textContent = 'Added!'; msgEl.style.color = 'var(--success)';
-    document.getElementById('newTenantName').value = '';
-    document.getElementById('newTenantSlug').value = '';
-    document.getElementById('newTenantEmail').value = '';
-    loadTenants();
-    setTimeout(() => { msgEl.textContent = ''; }, 2000);
-  } else {
-    msgEl.textContent = r.reason || 'Failed'; msgEl.style.color = 'var(--danger)';
-  }
-}
-
-function openTenantDetail(id) {
-  const t = _tenants.find(x => x.id === id);
-  if (!t) return;
-  _editTenantId = id;
-
-  document.getElementById('tenantDetail').classList.remove('hidden');
-  document.getElementById('tenantDetailName').textContent = t.name;
-  document.getElementById('editTenantName').value = t.name || '';
-  document.getElementById('editTenantEmail').value = t.owner_email || '';
-  document.getElementById('editTenantPlan').value = t.plan_name || 'starter';
-  document.getElementById('editTenantSlug').value = t.slug || '';
-  document.getElementById('editTenantStripe').value = t.stripe_customer_id || '';
-  document.getElementById('editTenantNotes').value = t.notes || '';
-
-  const stripeStatus = document.getElementById('tenantStripeStatus');
-  if (t.stripe_customer_id) {
-    stripeStatus.innerHTML = '<span style="color:var(--success);">Linked: ' + esc(t.stripe_customer_id) + '</span>';
-  } else {
-    stripeStatus.textContent = 'Not linked yet';
-  }
-
-  document.getElementById('editTenantMsg').textContent = '';
-}
-
-function closeTenantDetail() {
-  document.getElementById('tenantDetail').classList.add('hidden');
-  _editTenantId = null;
-}
-
-async function saveTenantEdits() {
-  if (!_editTenantId) return;
-  const msgEl = document.getElementById('editTenantMsg');
-  const r = await api('PATCH', `/api/tenants/${_editTenantId}`, {
-    name: document.getElementById('editTenantName').value.trim(),
-    ownerEmail: document.getElementById('editTenantEmail').value.trim(),
-    planName: document.getElementById('editTenantPlan').value,
-    slug: document.getElementById('editTenantSlug').value.trim(),
-    notes: document.getElementById('editTenantNotes').value.trim()
-  });
-  if (r.ok) {
-    msgEl.textContent = 'Saved!'; msgEl.style.color = 'var(--success)';
-    loadTenants();
-    setTimeout(() => { msgEl.textContent = ''; }, 2000);
-  } else {
-    msgEl.textContent = r.reason || 'Failed'; msgEl.style.color = 'var(--danger)';
-  }
-}
-
-async function saveTenantStripe() {
-  if (!_editTenantId) return;
-  const stripeId = document.getElementById('editTenantStripe').value.trim();
-  const statusEl = document.getElementById('tenantStripeStatus');
-
-  if (!stripeId) { statusEl.innerHTML = '<span style="color:var(--danger);">Enter a customer ID</span>'; return; }
-
-  const r = await api('POST', `/api/tenants/${_editTenantId}/sync-stripe`, {
-    stripeCustomerId: stripeId
-  });
-  if (r.ok) {
-    statusEl.innerHTML = '<span style="color:var(--success);">Linked: ' + esc(stripeId) + '</span>';
-    loadTenants();
-  } else {
-    statusEl.innerHTML = '<span style="color:var(--danger);">' + esc(r.reason || 'Failed') + '</span>';
-  }
-}
-
-async function deleteTenant() {
-  if (!_editTenantId || !confirm('Delete this tenant? This cannot be undone.')) return;
-  const r = await api('DELETE', `/api/tenants/${_editTenantId}`);
-  if (r.ok) {
-    closeTenantDetail();
-    loadTenants();
-  }
 }
 
 // ── Uptime ────────────────────────────────────────────────────────────
