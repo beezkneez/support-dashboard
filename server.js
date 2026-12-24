@@ -1751,6 +1751,39 @@ async function pushToAdmin(adminId, title, body, url, category) {
   }));
 }
 
+// ── ✨ Reply for me (Jud, 2026-12-24) ──
+// The studio the ticket came from writes the draft: it has the thread, Kora's
+// help topics and its own setup (aradia-time /api/hooks/supportDraft). The
+// draft comes back to the reply box only; nothing is sent or stored here.
+async function draftReply(req, res, chat) {
+  try {
+    const t = (await pool.query(
+      `SELECT t.*, a.api_key AS app_api_key, a.callback_url AS app_callback_url FROM tickets t LEFT JOIN apps a ON a.id=t.app_id WHERE t.id=$1`,
+      [req.params.id])).rows[0];
+    if (!t) return res.json({ ok: false, reason: 'Not found' });
+    const base = t.callback_url || t.app_callback_url;
+    if (!base || !t.external_id || !t.app_api_key) return res.json({ ok: false, reason: "This ticket didn't come from a studio app, so there's nothing to draft from." });
+    const supportName = await chatNameOf(req.admin).catch(() => req.admin.name || '');
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 45000);
+    let j = null;
+    try {
+      const r = await fetch(base.replace(/\/$/, '') + '/api/hooks/supportDraft', {
+        method: 'POST', signal: ctl.signal,
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': t.app_api_key },
+        body: JSON.stringify({ externalId: t.external_id, chat: !!chat, supportName }),
+      });
+      j = await r.json().catch(() => null);
+      if (r.status === 404 || (j == null && !r.ok)) return res.json({ ok: false, reason: "That studio's app doesn't have Reply for me yet. It arrives with its next update." });
+    } finally { clearTimeout(timer); }
+    if (!j || !j.ok) return res.json({ ok: false, reason: (j && j.reason) || "Couldn't get a draft. Try again." });
+    res.json({ ok: true, draft: String(j.draft || '') });
+  } catch (e) {
+    res.json({ ok: false, reason: e.name === 'AbortError' ? 'The studio took too long to answer. Try again.' : "Couldn't get a draft: " + e.message });
+  }
+}
+app.post('/api/tickets/:id/draft', requireAdmin, (req, res) => draftReply(req, res, false));
+app.post('/api/livechat/:id/draft', requireAdmin, (req, res) => draftReply(req, res, true));
+
 // Admin replies to a ticket
 app.post('/api/tickets/:id/reply', requireAdmin, (req, res) => adminReply(req, res));
 async function adminReply(req, res) {

@@ -1193,6 +1193,18 @@ async function assignTicket_(id, sel) {
   openTicket(id);
 }
 
+// ✨ Reply for me (2026-12-24): Kora drafts, you read and edit, you press Send.
+async function draftReply_(id, boxId, kind, btn) {
+  const box = document.getElementById(boxId); if (!box) return;
+  if (box.value.trim() && !confirm('Replace what you have typed with a draft?')) return;
+  const label = btn.textContent; btn.disabled = true; btn.textContent = '✨ Writing…';
+  const r = await api('POST', '/api/' + kind + '/' + encodeURIComponent(id) + '/draft', {}).catch(() => null);
+  btn.disabled = false; btn.textContent = label;
+  if (!r || !r.ok) { alert((r && r.reason) || "Couldn't get a draft. Try again."); return; }
+  box.value = r.draft; box.focus();
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 async function openTicket(id) {
   showPage('ticketDetail');
   const el = document.getElementById('ticketDetail');
@@ -1284,6 +1296,7 @@ async function openTicket(id) {
       <div id="replyShotPreview" class="reply-shot-preview hidden"></div>
       <div class="actions">
         <button class="btn btn-primary" id="replyBtn" onclick="sendReply('${t.id}')">Send Reply</button>
+        <button class="btn btn-ghost btn-sm" id="replyDraftBtn" onclick="draftReply_('${t.id}','replyBody','tickets',this)" title="Kora writes a reply from the app's help topics. Nothing is sent until you press Send.">✨ Reply for me</button>
         <button class="btn btn-ghost hidden" id="noteBtn" onclick="sendNote('${t.id}')">Add Note</button>
         <label class="btn btn-ghost btn-sm" id="replyShotLabel" style="cursor:pointer;">
           📎 Attach screenshot${MAX_SHOTS > 1 ? 's' : ''}
@@ -1880,6 +1893,7 @@ async function openLiveChat_(id, keep) {
     '<div class="lc-thread message-thread" id="lcThread"></div>' +
     '<div class="lc-box"><textarea id="lcReply" placeholder="Type a reply. It shows in their Kora chat." onpaste="handleShotPaste(event,\'lcReply\')"></textarea>' +
     '<button class="btn btn-primary" id="lcSend" onclick="sendLiveReply_()">Send</button></div>' +
+    '<div style="margin-top:6px;"><button class="btn btn-ghost btn-sm" onclick="draftReply_(\'' + c.id + '\',\'lcReply\',\'livechat\',this)" title="Kora writes a reply from the app\'s help topics. Nothing is sent until you press Send.">✨ Reply for me</button></div>' +
     // Screenshots in a live chat reply (Jud, 2026-12-24), the same as the Inbox reply.
     '<div id="lcReplyShotPreview" class="reply-shot-preview hidden"></div>' +
     '<div class="lc-note" style="margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
