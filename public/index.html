@@ -301,7 +301,7 @@
   .lc-row .where { font-size: 12px; color: var(--muted); }
   .lc-row .last { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
   .lc-row .waiting { color: var(--warn); font-weight: 600; font-size: 12px; }
-  .lc-thread { max-height: 55vh; overflow-y: auto; margin-bottom: 12px; }
+  .lc-thread { max-height: max(300px, calc(100vh - 330px)); overflow-y: auto; margin-bottom: 12px; }  /* full length (Jud, 2026-12-24) */
   /* 🎙 Talk (vendor/screen-voice.js) uses the studio app's colour names. */
   #lcVVoice, #svModal { --card: var(--surface); --text-primary: var(--text); --line: var(--border); --green: var(--success); --red: var(--danger); }
   #lcViewer { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: flex; flex-direction: column; }
