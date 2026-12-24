@@ -56,5 +56,8 @@ ok(srv.includes('rtcAfter: req.body && req.body.rtcAfter, msgs: req.body && req.
   ok(/app\.get\('\/__build'/.test(srv) && srv.indexOf("app.get('/__build'") < srv.indexOf('app.use(express.static'), 'build id route');
   ok(/const REFRESH = \{ dashboard: .*tickets: .*requests: /.test(pg3) && pg3.includes("buildUrl: BASE + '/__build'"), 'overview, Inbox and Requests refresh themselves; new versions switch over'); }
 ok(/frameType !== 'nested'/.test(fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8')), 'a notification click never sends the support frame inside the dashboard to the dashboard');
+{ const pg4 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  ok(pg4.includes("handleShotInput(event,\\'lcReply\\')") && pg4.includes("{ body, imageUrls: shots }") && pg4.includes("clearShots('lcReply')"), 'live chat replies can carry screenshots (2026-12-24)');
+  ok(pg4.includes('id="lcVPop"') && pg4.includes("'?lcpop=' + encodeURIComponent(LV.chat)") && /LV_POPOUT && LV_POPOUT\.share\) \{ document\.title = 'Their screen'; lcWatch_/.test(pg4), 'their screen pops out into its own window'); }
 console.log(fails ? `live-chat: ${fails} of ${n} FAILED` : `live-chat: all ${n} passed`);
 process.exit(fails ? 1 : 0);

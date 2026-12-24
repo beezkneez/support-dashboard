@@ -890,6 +890,7 @@ async function checkAuth() {
     else if (location.hash === '#uptime') showPage('uptime');
     else if (location.hash === '#korahealth') showPage('korahealth');
     refreshUptimeBadge_(); refreshKoraBadge_();
+    if (LV_POPOUT && LV_POPOUT.share) { document.title = 'Their screen'; lcWatch_(LV_POPOUT.chat, LV_POPOUT.share); }
   } else if (EMBED) {
     // Never show our own password form inside the dashboard.
     document.getElementById('loginView').innerHTML =
@@ -1361,7 +1362,7 @@ async function openTicket(id) {
 // upload endpoint here; the strings travel the same way tickets.image_url
 // already does for inbound screenshots.
 const MAX_SHOTS = 6;
-const shotState = { reply: [], requestReply: [] };
+const shotState = { reply: [], requestReply: [], lcReply: [] };
 
 function shotEl(kind, part) { return document.getElementById(kind + 'Shot' + part); }
 
@@ -2047,9 +2048,15 @@ async function openLiveChat_(id, keep) {
       '<div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;"><span id="lcScreenSlot">' + lcScreenBtn_(c) + '</span><button class="btn btn-ghost btn-sm" onclick="openTicket(\'' + c.id + '\')">Open in Inbox</button>' +
       (c.live ? '<button class="btn btn-ghost btn-sm" onclick="endLiveChat_(\'' + c.id + '\')">End chat</button>' : '') + '</div></div>' +
     '<div class="lc-thread message-thread" id="lcThread"></div>' +
-    '<div class="lc-box"><textarea id="lcReply" placeholder="Type a reply. It shows in their Kora chat."></textarea>' +
+    '<div class="lc-box"><textarea id="lcReply" placeholder="Type a reply. It shows in their Kora chat." onpaste="handleShotPaste(event,\'lcReply\')"></textarea>' +
     '<button class="btn btn-primary" id="lcSend" onclick="sendLiveReply_()">Send</button></div>' +
-    '<div class="lc-note" style="margin-top:6px;">Enter adds a new line. Press Send to send.</div>';
+    // Screenshots in a live chat reply (Jud, 2026-12-24), the same as the Inbox reply.
+    '<div id="lcReplyShotPreview" class="reply-shot-preview hidden"></div>' +
+    '<div class="lc-note" style="margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
+      '<label class="btn btn-ghost btn-sm" style="cursor:pointer;">📎 Attach screenshot' + (MAX_SHOTS > 1 ? 's' : '') +
+      '<input type="file" id="lcReplyShotInput" accept="image/*" multiple class="hidden" onchange="handleShotInput(event,\'lcReply\')"></label>' +
+      '<span>Enter adds a new line. Press Send to send. You can also paste a screenshot.</span></div>';
+  shotState.lcReply = [];
   LC.seen = {}; appendLiveMsgs_(r.messages || []);
   LC.chatTimer = setInterval(() => { if (!document.hidden) pollLiveChat_(); }, 3000);
 }
@@ -2103,6 +2110,8 @@ async function lcAskScreen_(id) {
 }
 let LV = null;
 let lcRR = null;
+// A popped-out viewer window (?lcpop=<chat>&share=<id>): only the screen.
+const LV_POPOUT = (() => { try { const p = new URLSearchParams(location.search); return p.get('lcpop') ? { chat: p.get('lcpop'), share: parseInt(p.get('share'), 10) || 0 } : null; } catch (e) { return null; } })();
 function lcLoadRR_() {
   if (window.rrweb && window.rrweb.Replayer) return Promise.resolve(true);
   if (lcRR) return lcRR;
@@ -2155,11 +2164,22 @@ function lcWatch_(chatId, shareId, opts) {
     '<span id="lcVVoice"></span>' +
     '<button class="btn btn-ghost btn-sm" id="lcVPoint">👆 Tap to point: on</button>' +
     '<button class="btn btn-danger btn-sm" id="lcVStop">Stop sharing</button>' +
+    (LV_POPOUT ? '' : '<button class="btn btn-ghost btn-sm" id="lcVPop" title="Their screen in its own window, for a second monitor">⧉ Pop out</button>') +
     '<button class="btn btn-primary btn-sm" id="lcVClose">Close</button></div>' +
     '<div id="lcVStage"><div id="lcVBox"><div id="lcVRoot" style="transform-origin:0 0;"></div><div id="lcVTap" style="position:absolute;inset:0;cursor:crosshair;"></div></div>' +
     '<div id="lcVEmpty">Loading…</div></div>';
   document.body.appendChild(o);
-  document.getElementById('lcVClose').onclick = lcCloseViewer_;
+  document.getElementById('lcVClose').onclick = LV_POPOUT ? () => window.close() : lcCloseViewer_;
+  const pop = document.getElementById('lcVPop');
+  if (pop) pop.onclick = () => {
+    // Their screen in its own window (Jud, 2026-12-24: theirs on one monitor,
+    // ours on the other). It signs in the same way this page did; this page
+    // goes back to the chat.
+    const u = location.pathname + '?lcpop=' + encodeURIComponent(LV.chat) + '&share=' + Number(LV.id);
+    const w = window.open(u, 'lcpop' + LV.id, 'popup=yes,width=1100,height=820');
+    if (!w) { lcVStatus_('Your browser blocked the window. Allow pop-ups for this site and try again.'); return; }
+    lcCloseViewer_();
+  };
   document.getElementById('lcVStop').onclick = async () => {
     if (!LV) return;
     await api('POST', '/api/livechat/' + encodeURIComponent(LV.chat) + '/screen/stop', { shareId: LV.id }).catch(() => null);
@@ -2247,13 +2267,15 @@ async function lcVTick_() {
   lcVStatus_('Live' + (LV.pointOn ? ' · tap their screen to point at something' : ''));
 }
 async function sendLiveReply_() {
-  const ta = document.getElementById('lcReply'); const body = (ta.value || '').trim();
+  const ta = document.getElementById('lcReply'); const shots = shotState.lcReply.slice();
+  // A picture on its own still needs words for the reply (the server asks for a body).
+  const body = (ta.value || '').trim() || (shots.length ? (shots.length > 1 ? '📷 Screenshots' : '📷 Screenshot') : '');
   if (!body || LC.busy || !LC.open) return;
   LC.busy = true; const btn = document.getElementById('lcSend'); btn.disabled = true;
-  const r = await api('POST', '/api/livechat/' + encodeURIComponent(LC.open) + '/reply', { body }).catch(() => null);
+  const r = await api('POST', '/api/livechat/' + encodeURIComponent(LC.open) + '/reply', { body, imageUrls: shots }).catch(() => null);
   LC.busy = false; btn.disabled = false;
   if (!r || !r.ok) { alert((r && r.reason) || 'Couldn\'t send. Try again.'); return; }
-  ta.value = '';
+  ta.value = ''; clearShots('lcReply');
   pollLiveChat_(); loadLiveChats_();
 }
 async function endLiveChat_(id) {
