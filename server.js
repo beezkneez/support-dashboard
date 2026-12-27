@@ -743,6 +743,9 @@ async function initDB() {
         created_at           TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    // Asleep: set by the Kronara dashboard while it has the studio asleep (lib/uptime.js sleepState).
+    await client.query(`ALTER TABLE uptime_sites ADD COLUMN IF NOT EXISTS asleep_since TIMESTAMPTZ`);
+    await client.query(`ALTER TABLE uptime_sites ADD COLUMN IF NOT EXISTS waking_since TIMESTAMPTZ`);
     // Raw results, pruned to 30 days by the monitor (~1440 rows/site/day).
     await client.query(`
       CREATE TABLE IF NOT EXISTS uptime_checks (
@@ -3496,7 +3499,7 @@ app.get('/api/uptime', requireUptime, async (req, res) => {
   try {
     if (req.query.summary) {
       // Menu badge: polled every minute from any page, so keep it to one cheap read.
-      const r = await pool.query(`SELECT COUNT(*) AS n FROM uptime_sites WHERE status='down' AND NOT paused`);
+      const r = await pool.query(`SELECT COUNT(*) AS n FROM uptime_sites WHERE status='down' AND NOT paused AND asleep_since IS NULL`);
       return res.json({ ok: true, down: parseInt(r.rows[0].n, 10) || 0 });
     }
     const sites = (await pool.query(`SELECT * FROM uptime_sites ORDER BY sort_order, id`)).rows;
@@ -3555,6 +3558,7 @@ app.get('/api/uptime', requireUptime, async (req, res) => {
         const inc = incBy.get(s.id);
         return {
           id: s.id, name: s.name, url: s.url, paused: s.paused,
+          asleepSince: s.asleep_since || null, waking: !!s.waking_since,
           status: s.status, statusSince: s.status_since,
           consecutiveFailures: s.consecutive_failures,
           lastCheckedAt: s.last_checked_at, lastOk: s.last_ok, lastStatusCode: s.last_status_code,
@@ -3574,6 +3578,47 @@ app.get('/api/uptime', requireUptime, async (req, res) => {
     });
   } catch (e) {
     console.error('[uptime]', e);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+});
+
+// Which studios the Kronara dashboard has put to sleep (Put to sleep / Wake,
+// kronara-admin lib/uptimeSleep.js). Server to server, bridge secret only: it
+// sends the whole list each time ({ hosts: [...] }), after every sleep/wake and
+// every few minutes, so a missed call heals itself. A site whose host is in
+// the list is asleep; one that drops out of it is waking (the catch-up build
+// gets a grace period, lib/uptime.js sleepState).
+app.post('/api/uptime/asleep', async (req, res) => {
+  if (!bridgeTokenOk(req.headers['x-bridge-token'])) return res.status(401).json({ ok: false, reason: 'Invalid bridge token' });
+  if (!req.body || !Array.isArray(req.body.hosts)) return res.status(400).json({ ok: false, reason: 'hosts must be a list' });
+  try {
+    const hosts = new Set(req.body.hosts.map(h => String(h || '').trim().toLowerCase()).filter(Boolean));
+    const sites = (await pool.query(`SELECT id, url, asleep_since, waking_since FROM uptime_sites`)).rows;
+    let asleep = 0, waking = 0;
+    for (const s of sites) {
+      if (hosts.has(hostOf(s.url))) {
+        asleep++;
+        if (s.asleep_since && !s.waking_since) continue;
+        if (!s.asleep_since) {
+          // The outage still open now is the sleep itself (it started when the
+          // app was stopped): drop it and its failed checks rather than leave a
+          // red "down 9h" on the card.
+          const open = (await pool.query(`SELECT id, started_at FROM uptime_incidents WHERE site_id=$1 AND ended_at IS NULL`, [s.id])).rows[0];
+          if (open) {
+            await pool.query(`DELETE FROM uptime_checks WHERE site_id=$1 AND NOT ok AND checked_at >= $2`, [s.id, open.started_at]);
+            await pool.query(`DELETE FROM uptime_incidents WHERE id=$1`, [open.id]);
+          }
+        }
+        await pool.query(`UPDATE uptime_sites SET asleep_since=COALESCE(asleep_since, NOW()), waking_since=NULL,
+                                 status='unknown', status_since=NULL, consecutive_failures=0, first_fail_at=NULL WHERE id=$1`, [s.id]);
+      } else if (s.asleep_since && !s.waking_since) {
+        waking++;
+        await pool.query(`UPDATE uptime_sites SET waking_since=NOW() WHERE id=$1`, [s.id]);
+      }
+    }
+    res.json({ ok: true, asleep, waking });
+  } catch (e) {
+    console.error('[uptime] asleep', e);
     res.json({ ok: false, reason: 'Server error' });
   }
 });

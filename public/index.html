@@ -1682,6 +1682,7 @@ async function loadUptime() {
 
 function upState_(s) {
   if (s.paused) return { cls: '', pill: 'idle', label: 'Paused' };
+  if (s.asleepSince) return { cls: '', pill: 'idle', label: s.waking ? 'Waking up' : 'Asleep' };
   if (s.status === 'down') return { cls: 'is-down', pill: 'down', label: 'Down' };
   if (s.status === 'up' && s.consecutiveFailures > 0) return { cls: 'is-shaky', pill: 'shaky', label: s.consecutiveFailures + ' failed check' + (s.consecutiveFailures > 1 ? 's' : '') };
   if (s.status === 'up') return { cls: 'is-up', pill: 'up', label: 'Up' };
@@ -1690,6 +1691,11 @@ function upState_(s) {
 
 function upClockHtml_(s) {
   if (s.paused) return '<span class="lead">Paused — not being checked</span>';
+  if (s.asleepSince && s.waking) return '<span class="lead">Waking up — building the newest release</span>';
+  if (s.asleepSince) {
+    const at = new Date(s.asleepSince).getTime();
+    return '<span class="lead">Asleep for</span><span data-up-since="' + at + '">' + formatUptimeClock(upNow_() - at) + '</span>';
+  }
   if (!s.statusSince || (s.status !== 'up' && s.status !== 'down')) return '<span class="lead">Waiting for the first check…</span>';
   const since = new Date(s.statusSince).getTime();
   return '<span class="lead">' + (s.status === 'down' ? 'Down for' : 'Up for') + '</span>' +
@@ -1752,7 +1758,7 @@ function upCardHtml_(s) {
       </div>
       <span class="up-pill ${st.pill}">${esc(st.label)}</span>
     </div>
-    <div class="up-clock ${s.status === 'down' && !s.paused ? 'down' : ''}">${upClockHtml_(s)}</div>
+    <div class="up-clock ${s.status === 'down' && !s.paused && !s.asleepSince ? 'down' : ''}">${upClockHtml_(s)}</div>
     <div class="up-stats">
       <div class="up-stat"><div class="k">24h</div><div class="v">${upPct_(s.uptime.h24)}</div></div>
       <div class="up-stat"><div class="k">7 days</div><div class="v">${upPct_(s.uptime.d7)}</div></div>
@@ -1760,7 +1766,12 @@ function upCardHtml_(s) {
       <div class="up-stat"><div class="k">Response</div><div class="v">${s.lastResponseMs != null && s.lastOk ? s.lastResponseMs + ' ms' : '—'}</div></div>
     </div>
     ${upStripHtml_(s.history)}
-    ${s.lastOk === false && s.lastError ? '<div class="up-err">' + esc(s.lastError) + '</div>' : ''}
+    ${s.asleepSince ? '<div class="up-foot">' + (s.waking
+        ? 'Woken on the Kronara dashboard. Failed checks count again once it answers, or after 20 minutes.'
+        : 'Put to sleep on the Kronara dashboard. Still checked, never alerts. ' +
+          (s.lastOk === true ? '<b>It is answering anyway.</b>' : s.lastOk === false ? 'Not answering, as expected.' : ''))
+        + '</div>'
+      : s.lastOk === false && s.lastError ? '<div class="up-err">' + esc(s.lastError) + '</div>' : ''}
     <div class="up-foot">${upIncidentHtml_(s.lastIncident)}<br>${esc(checked)}</div>
     <div class="up-actions">${del}</div>
   </div>`;
@@ -1772,10 +1783,12 @@ function renderUptime_() {
   grid.innerHTML = r.sites.length ? r.sites.map(upCardHtml_).join('')
     : '<div class="card empty-state" style="grid-column:1/-1;"><h3>No sites yet</h3><p>Add one below.</p></div>';
 
-  const watched = r.sites.filter(s => !s.paused);
+  const watched = r.sites.filter(s => !s.paused && !s.asleepSince);
+  const asleepN = r.sites.filter(s => !s.paused && s.asleepSince).length;
   const down = watched.filter(s => s.status === 'down').length;
   document.getElementById('uptimeSummary').textContent =
     (down ? down + ' of ' + watched.length + ' down' : 'All ' + watched.length + ' up') +
+    (asleepN ? ' · ' + asleepN + ' asleep' : '') +
     ' · checked every ' + r.intervalSeconds + 's · down after ' + r.downAfter + ' failures in a row';
   setUptimeBadge_(down);
 

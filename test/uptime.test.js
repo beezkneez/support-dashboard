@@ -179,6 +179,8 @@ eq(U.uptimePct(0, 10), 0, "pct: all failed");
     }
     if (/UPDATE uptime_incidents SET (down|up)_email_ok/.test(s)) { const i = incidents.find(x => x.id === p[0]); if (i) i[/down/.test(s) ? "down_ok" : "up_ok"] = p[1]; return { rows: [] }; }
     if (/DELETE FROM uptime_checks/.test(s)) return { rows: [] };
+    if (/UPDATE uptime_sites SET last_checked_at=/.test(s)) { site.last_ok = p[2]; site.skipped = (site.skipped || 0) + 1; return { rows: [] }; }
+    if (/UPDATE uptime_sites SET asleep_since=NULL, waking_since=NULL/.test(s)) { site.asleep_since = null; site.waking_since = null; return { rows: [] }; }
     throw new Error("unexpected SQL: " + s);
   };
   const pool = { query: q, connect: async () => ({ query: q, release() {} }) };
@@ -240,7 +242,36 @@ eq(U.uptimePct(0, 10), 0, "pct: all failed");
   for (const c of [500, 500]) { script.push(c); await mon3.runOnce(); }
   ok(mails2.length === n && incidents.length === inc + 1, "monitor: alerts off -> incident recorded, nothing sent");
 
+  // ── Asleep (put to sleep on the Kronara dashboard) ─────────────────
+  {
+    const T0 = Date.UTC(2026, 11, 26, 13);
+    eq(U.sleepState({ asleep_since: null }, { ok: false, at: T0 }), "normal", "sleep: not asleep -> normal check");
+    eq(U.sleepState({ asleep_since: T0 }, { ok: false, at: T0 + D }), "skip", "sleep: asleep, failing -> skipped");
+    eq(U.sleepState({ asleep_since: T0 }, { ok: true, at: T0 + D }), "skip", "sleep: asleep but answering -> still asleep until the dashboard wakes it");
+    eq(U.sleepState({ asleep_since: T0, waking_since: T0 }, { ok: false, at: T0 + 5 * MIN }), "skip", "sleep: waking, building -> failures don't count yet");
+    eq(U.sleepState({ asleep_since: T0, waking_since: T0 }, { ok: true, at: T0 + 5 * MIN }), "awake", "sleep: waking, first good answer -> awake");
+    eq(U.sleepState({ asleep_since: T0, waking_since: T0 }, { ok: false, at: T0 + 21 * MIN }), "awake", "sleep: waking past the grace -> failures count again");
+
+    const mails0 = mails.length, checks0 = checks.length, inc0 = incidents.length;
+    Object.assign(site, { status: "unknown", status_since: null, consecutive_failures: 0, first_fail_at: null, asleep_since: new Date(), waking_since: null });
+    await run(500, 500, 500, 500);
+    eq([mails.length, checks.length, incidents.length, site.status], [mails0, checks0, inc0, "unknown"], "monitor: asleep site fails all day -> no email, no incident, no red checks");
+    eq([site.skipped, site.last_ok], [4, false], "monitor: ...but the card still learns it isn't answering");
+    site.waking_since = new Date();
+    await run(500, 500);
+    eq([mails.length, site.status, !!site.asleep_since], [mails0, "unknown", true], "monitor: waking, still building -> quiet");
+    await run(200);
+    eq([mails.length, site.status, site.asleep_since], [mails0, "up", null], "monitor: first answer after waking -> up, asleep cleared, no 'recovered' email");
+  }
+
   // ── Wiring in server.js and the page ────────────────────────────────
+  {
+    const i = server.indexOf("app.post('/api/uptime/asleep',");
+    ok(i >= 0 && /bridgeTokenOk\(req\.headers\['x-bridge-token'\]\)/.test(server.slice(i, i + 200)), "asleep list: route exists and needs the bridge secret");
+    ok(/ADD COLUMN IF NOT EXISTS asleep_since/.test(server) && /ADD COLUMN IF NOT EXISTS waking_since/.test(server), "asleep list: columns added");
+    ok(/status='down' AND NOT paused AND asleep_since IS NULL/.test(server), "menu badge never counts an asleep studio as down");
+    ok(/label: s\.waking \? 'Waking up' : 'Asleep'/.test(html) && /Asleep for/.test(html), "page: grey Asleep / Waking up pill and an Asleep-for clock");
+  }
   for (const route of ["app.get('/api/uptime',", "app.post('/api/uptime/sites',", "app.patch('/api/uptime/sites/:id',", "app.delete('/api/uptime/sites/:id',", "app.post('/api/uptime/settings',"]) {
     const i = server.indexOf(route);
     ok(i >= 0 && /requireUptime/.test(server.slice(i, i + 80)), route + " exists and is behind requireUptime");
