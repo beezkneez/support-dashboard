@@ -3358,15 +3358,17 @@ app.post('/api/apps', requireAdmin, async (req, res) => {
 // unreachable spawn must not blank out the rest, so this fetches all of them
 // in parallel and reports per-app success/failure rather than failing the
 // whole request.
-async function koraHealthFor(a) {
+// opts.drift: also ask for the help-docs drift scan. Heavy on the studio, so
+// only the 2 a.m. daily check asks (Jud, 2026-12-29); the page never does.
+async function koraHealthFor(a, opts = {}) {
   const base = { id: a.id, name: a.name, slug: a.slug, color: a.color, callback_url: a.callback_url };
   let httpStatus = 0, raw = '', r;
   try {
     const resp = await fetch(a.callback_url.replace(/\/$/, '') + '/api/hooks/koraHealth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-Key': a.api_key },
-      body: JSON.stringify({}),
-      signal: AbortSignal.timeout(20000),
+      body: JSON.stringify(opts.drift ? { drift: true } : {}),
+      signal: AbortSignal.timeout(opts.drift ? 150000 : 20000),
     });
     httpStatus = resp.status;
     raw = await resp.text();
@@ -3389,7 +3391,7 @@ async function koraHealthFor(a) {
   return { ...base, ok: true, badCount7d: r.badCount7d || 0, bad: r.bad || [], driftStale: r.driftStale || [] };
 }
 
-// The daily check (2026-11-19, 5pm): ask every studio, keep the reading, push to
+// The daily check (2am since 2026-12-29, was 5pm): ask every studio, keep the reading, push to
 // admins who can open Kora Health when it gets worse (lib/koraAlert.js).
 async function koraHealthCheckAll() {
   const client = await pool.connect();
@@ -3399,7 +3401,7 @@ async function koraHealthCheckAll() {
     try {
       const apps = (await client.query(`SELECT id, name, slug, color, api_key, callback_url FROM apps WHERE callback_url IS NOT NULL AND callback_url <> '' ORDER BY name`)).rows;
       for (const a of apps) {
-        const h = await koraHealthFor(a);
+        const h = await koraHealthFor(a, { drift: true });
         if (!h.ok) continue;   // unreachable is the uptime monitor's job
         const prev = (await client.query(`SELECT stale_count AS "staleCount", bad_count AS "badCount", last_stale_alert_at AS "lastStaleAlertAt" FROM kora_health_state WHERE app_id=$1`, [a.id])).rows[0] || null;
         const d = koraAlert.decide(prev, { staleCount: h.driftStale.length, badCount: h.badCount7d }, Date.now(), a.name);
@@ -3437,7 +3439,13 @@ app.get('/api/koraHealth', requireAdmin, async (req, res) => {
         ${bridgeScope(req) ? `AND ${HOST_SQL('callback_url')} = ANY($1)` : ''} ORDER BY name`,
       bridgeScope(req) ? [bridgeScope(req)] : []
     );
-    const apps = (await Promise.all(q.rows.map(koraHealthFor))).map(({ callback_url, ...x }) => x);
+    // Bad answers live; help-docs drift from the last 2 a.m. reading, so opening
+    // this page never sets off the heavy scan on a studio.
+    const st = new Map((await pool.query(`SELECT app_id, stale_topics, checked_at FROM kora_health_state`)).rows.map(r => [r.app_id, r]));
+    const apps = (await Promise.all(q.rows.map(a => koraHealthFor(a)))).map(({ callback_url, ...x }) => {
+      const s = st.get(x.id);
+      return x.ok ? { ...x, driftStale: s && s.stale_topics ? String(s.stale_topics).split(', ').filter(Boolean) : [], driftCheckedAt: s ? s.checked_at : null } : x;
+    });
     res.json({ ok: true, apps });
   } catch (e) {
     console.error('[koraHealth]', e.message);
@@ -3945,7 +3953,7 @@ app.listen(PORT, '0.0.0.0', () => {
     // UPTIME_MONITOR=off for a local run pointed at the real database, so it
     // doesn't check (and email) alongside production.
     if (String(process.env.UPTIME_MONITOR || '').toLowerCase() !== 'off') uptimeMonitor.start();
-    // Kora health: once a day at 5pm Edmonton time (koraAlert.RUN_HOUR / RUN_TZ).
+    // Kora health: once a day at 2am Edmonton time (koraAlert.RUN_HOUR / RUN_TZ).
     if (String(process.env.KORA_HEALTH_ALERTS || '').toLowerCase() !== 'off') {
       const next = () => setTimeout(() => { koraHealthCheckAll().finally(next); }, koraAlert.msUntilNextRun());
       next();

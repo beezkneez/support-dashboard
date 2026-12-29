@@ -25,14 +25,16 @@ ok(d.alerts.length === 0, 'a thumbs-down ageing out of the week: quiet');
 d = decide(null, { staleCount: 0, badCount: 0 }, now);
 ok(d.alerts.length === 0, 'all good: quiet');
 
-// Daily at 5pm Edmonton.
+// Daily at 2am Edmonton (was 5pm; moved out of usage hours 2026-12-29).
 const { msUntilNextRun } = require('../lib/koraAlert');
 const at = (iso) => Date.parse(iso);
-ok(msUntilNextRun(at('2026-11-19T22:00:00Z')) === 60 * 60000, '4pm local (UTC-6): an hour to go');
-ok(msUntilNextRun(at('2026-11-19T23:30:00Z')) === 23.5 * 3600000, '5:30pm: tomorrow at 5');
-ok(msUntilNextRun(at('2026-11-19T06:00:00Z')) === 17 * 3600000, 'midnight: 17 hours');
+ok(msUntilNextRun(at('2026-11-19T07:00:00Z')) === 60 * 60000, '1am local (UTC-6): an hour to go');
+ok(msUntilNextRun(at('2026-11-19T08:30:00Z')) === 23.5 * 3600000, '2:30am: tomorrow at 2');
+ok(msUntilNextRun(at('2026-11-19T06:00:00Z')) === 2 * 3600000, 'midnight: 2 hours');
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+ok(/koraHealthFor\(a, \{ drift: true \}\)/.test(server) && /opts\.drift \? \{ drift: true \} : \{\}/.test(server), 'only the daily check asks for the heavy drift scan');
+ok(/q\.rows\.map\(a => koraHealthFor\(a\)\)/.test(server) && /FROM kora_health_state`/.test(server), 'the page shows drift from the last daily reading');
 const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 // The per-category switch map lives in lib/inboxAlerts.js since 2026-12-29.
 const inboxAlertsSrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'inboxAlerts.js'), 'utf8');
