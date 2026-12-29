@@ -471,6 +471,7 @@
           <option value="studio">With a studio</option>
           <option value="assigned_me">Passed to me</option>
         </select>
+        <select id="filterBusiness" onchange="loadTickets()"><option value="all">All Businesses</option></select>
         <select id="filterApp" onchange="loadTickets()"></select>
         <select id="filterType" onchange="loadTickets()">
           <option value="all">All Types</option>
@@ -1062,9 +1063,23 @@ function showTicketsFiltered(status, queue) {
   if (sel) sel.value = status;
   const qq = document.getElementById('filterQueue'); if (qq) qq.value = queue || 'all';
   const app = document.getElementById('filterApp'); if (app) app.value = 'all';
+  const biz = document.getElementById('filterBusiness'); if (biz) biz.value = 'all';
   const type = document.getElementById('filterType'); if (type) type.value = 'all';
   const q = document.getElementById('searchInput'); if (q) q.value = '';
   loadTickets();
+}
+
+// The Business filter: one entry per business that has tickets (staging,
+// Aradia, the demo...). Keeps the current pick if it is still in the list.
+async function loadBusinesses_() {
+  const el = document.getElementById('filterBusiness');
+  if (!el) return;
+  const r = await api('GET', '/api/tickets/businesses');
+  if (!r.ok) return;
+  const keep = el.value;
+  el.innerHTML = '<option value="all">All Businesses</option>' +
+    (r.businesses || []).map(b => `<option value="${esc(b.key)}">${esc(b.name)} (${b.count})</option>`).join('');
+  if ([...el.options].some(o => o.value === keep)) el.value = keep;
 }
 
 // ── Tickets ────────────────────────────────────────────────────────
@@ -1077,6 +1092,7 @@ async function loadTickets() {
   const params = new URLSearchParams();
   const status = document.getElementById('filterStatus').value;
   const appSlug = document.getElementById('filterApp').value;
+  const business = (document.getElementById('filterBusiness') || {}).value || 'all';
   const type = document.getElementById('filterType').value;
   const search = document.getElementById('searchInput').value.trim();
 
@@ -1086,6 +1102,7 @@ async function loadTickets() {
   if (queue === 'assigned_me') params.set('assigned', 'me');
   else if (queue !== 'all') params.set('queue', queue);
   if (appSlug !== 'all') params.set('app', appSlug);
+  if (business !== 'all') params.set('business', business);
   if (type !== 'all') params.set('type', type);
   if (search) params.set('search', search);
 
@@ -1445,6 +1462,7 @@ async function loadApps() {
   const filterEl = document.getElementById('filterApp');
   filterEl.innerHTML = '<option value="all">All Apps</option>' +
     r.apps.map(a => `<option value="${a.slug}">${a.name}</option>`).join('');
+  loadBusinesses_();
 
   // Render settings page app list
   const listEl = document.getElementById('appsList');

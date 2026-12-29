@@ -1588,9 +1588,41 @@ app.get('/api/hooks/ticket/:id/messages', requireApiKey, async (req, res) => {
 // ── Admin Dashboard Routes ──────────────────────────────────────────
 
 // List all tickets
+// Which business a ticket came from (Jud, 2026-12-29: "filter by staging or
+// aradia or demo"). The App filter only knows the apps that send tickets in
+// (Kronara Build, Aradia Time), and every business shares one of those, so the
+// business is read off the ticket itself: its spawn slug, or its name when an
+// older spawn sent no slug.
+const TICKET_BUSINESS_SQL = `COALESCE(NULLIF(t.spawn,''), NULLIF(t.spawn_name,''))`;
+
+// The businesses that have tickets, for the Inbox's Business filter. A teammate
+// limited to some businesses only sees those.
+app.get('/api/tickets/businesses', requireAdmin, async (req, res) => {
+  try {
+    const params = [];
+    let scopeSql = '';
+    const scope = bridgeScope(req);
+    if (scope) { scopeSql = `AND ${HOST_SQL('t.callback_url')} = ANY($1)`; params.push(scope); }
+    const r = await pool.query(
+      `SELECT ${TICKET_BUSINESS_SQL} AS key,
+              COALESCE(MAX(NULLIF(t.spawn_name,'')), ${TICKET_BUSINESS_SQL}) AS name,
+              COUNT(*)::int AS count
+       FROM tickets t
+       WHERE ${TICKET_BUSINESS_SQL} IS NOT NULL ${scopeSql}
+       GROUP BY 1
+       ORDER BY lower(COALESCE(MAX(NULLIF(t.spawn_name,'')), ${TICKET_BUSINESS_SQL}))`,
+      params
+    );
+    res.json({ ok: true, businesses: r.rows });
+  } catch(e) {
+    console.error('[tickets/businesses]', e);
+    res.json({ ok: false, reason: 'Server error' });
+  }
+});
+
 app.get('/api/tickets', requireAdmin, async (req, res) => {
   try {
-    const { status, app: appSlug, type, search, queue } = req.query;
+    const { status, app: appSlug, type, search, queue, business } = req.query;
 
     let where = [];
     let params = [];
@@ -1626,6 +1658,10 @@ app.get('/api/tickets', requireAdmin, async (req, res) => {
     if (appSlug && appSlug !== 'all') {
       where.push(`a.slug=$${idx++}`);
       params.push(appSlug);
+    }
+    if (business && business !== 'all') {
+      where.push(`${TICKET_BUSINESS_SQL}=$${idx++}`);
+      params.push(business);
     }
     if (type && type !== 'all') {
       where.push(`t.type=$${idx++}`);
