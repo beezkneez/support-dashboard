@@ -216,7 +216,7 @@ const ok = (c, label, detail) => {
   ok(/requireApiKey/.test(stale), "only a spawn can report one");
   ok(/if \(t\.stale_at \|\| t\.destination !== 'studio'\)/.test(stale),
      "flagging twice, or flagging one already pulled back, is a no-op");
-  ok(/pushToAdmins\(/.test(stale) && /sendMail\(/.test(stale),
+  ok(/pushToAdmins\(/.test(stale) && /send(Inbox)?Mail\(/.test(stale),
      "this one does interrupt — somebody has been waiting with nobody on it");
   // The ticket is not seized. Surfacing it is the whole intervention.
   ok(!/destination='kronara'/.test(stale), "…without taking the ticket off the studio");

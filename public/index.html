@@ -200,6 +200,16 @@
   .kora-lightbox.open { display: flex; }
   .kora-lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
   .fwd-badge { font-size: 12px; font-weight: 700; color: #4338ca; background: #eef2ff; border-radius: 6px; padding: 4px 10px; }
+  .esc-badge { display: inline-block; background: #fdf2f8; color: #9d174d; border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .esc-panel { border-left: 3px solid #db2777; background: #fdf2f8; color: #1f2937; border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; }
+  .sw { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; }
+  .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .sw span { position: absolute; inset: 0; background: #cbd5e1; border-radius: 22px; transition: background .15s; cursor: pointer; }
+  .sw span::before { content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform .15s; }
+  .sw input:checked + span { background: var(--accent, #6366f1); }
+  .sw input:checked + span::before { transform: translateX(16px); }
+  .sw input:focus-visible + span { outline: 2px solid var(--accent, #6366f1); outline-offset: 2px; }
+  .pref-off { opacity: .45; pointer-events: none; }
   .note-bubble { background: var(--note-bg); border: 1px solid var(--note-border); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 8px; font-size: 13px; }
   .note-bubble .note-header { font-size: 12px; color: var(--note-text); margin-bottom: 4px; }
 
@@ -1121,7 +1131,8 @@ function renderTicketList(containerId, tickets) {
       <span class="app-dot" style="background:${t.app_color || '#6366f1'}" title="${t.app_name || ''}"></span>
       <span class="type-badge type-${t.type}">${t.type}</span>
       ${(t.spawn_name || t.spawn) ? `<span style="display:inline-block;background:#eef2ff;color:#4338ca;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">🏢 ${esc(t.spawn_name || t.spawn)}</span>` : ''}
-      ${t.stale_at ? `<span title="Sent to the studio and nobody there has replied" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">⏳ No reply</span>`
+      ${t.escalated_at ? `<span class="esc-badge" title="${esc(t.escalated_by || 'Their staff')} sent this up from the studio">⬆ From ${esc(t.spawn_name || t.spawn || 'studio')} staff</span>`
+        : t.stale_at ? `<span title="Sent to the studio and nobody there has replied" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">⏳ No reply</span>`
         : (t.destination === 'studio' && !t.forwarded_at)
           ? `<span title="They sent this straight to their studio — you did not pass it down" style="display:inline-block;background:#ecfdf5;color:#065f46;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">→ Theirs</span>`
         : t.forwarded_at
@@ -1272,6 +1283,7 @@ async function openTicket(id) {
       </div>
     </div>
 
+    ${t.escalated_at ? `<div class="esc-panel"><b>⬆ From ${esc(t.spawn_name || t.spawn || 'studio')} staff</b>${t.escalated_by ? ' · sent up by ' + esc(t.escalated_by) : ''} · ${esc(new Date(t.escalated_at).toLocaleString())}${t.escalate_note ? '<div style="white-space:pre-wrap;margin-top:4px;">' + esc(t.escalate_note) + '</div>' : ''}<div style="color:#6b7280;font-size:12.5px;margin-top:4px;">Your reply goes back to them in their app. The conversation they had so far is in the thread below.</div></div>` : ''}
     ${koraContextPanel(t)}
 
     <div class="message-thread">
@@ -3103,14 +3115,29 @@ async function loadPushSettings() {
       <span><b>${label}</b><br><span style="color:var(--muted);font-size:12.5px;">${hint}</span></span>
     </label>`;
 
+  // "All inbox alerts off" (Jud 2026-12-29): silences every Inbox alert
+  // below and leaves "passed to me" on. The rows it covers grey out.
+  const inboxOff = p.push_inbox_off === true;
+  const inboxRow = (key, label, hint) => `<div class="inbox-pref ${inboxOff ? 'pref-off' : ''}">${row(key, label, hint)}</div>`;
+  const optRow = (key, label, hint) => `
+    <label style="display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;font-size:13.5px;cursor:pointer;">
+      <input type="checkbox" ${p[key] === true ? 'checked' : ''} onchange="savePushPref('${key}', this.checked)" style="margin-top:2px;">
+      <span><b>${label}</b><br><span style="color:var(--muted);font-size:12.5px;">${hint}</span></span>
+    </label>`;
   prefsEl.innerHTML =
-    row('push_new_ticket', 'Push me when a ticket arrives', 'Any studio you can see — this is the one that matters.') +
-    row('push_user_reply', 'Push me when someone replies', 'A reply on a ticket you are already in.') +
+    `<div style="display:flex;align-items:flex-start;gap:12px;padding:10px 12px;margin-bottom:14px;border:1px solid var(--border);border-radius:10px;">
+      <label class="sw"><input type="checkbox" role="switch" id="inboxOffSw" ${inboxOff ? 'checked' : ''} onchange="saveInboxOff_(this.checked)" aria-describedby="inboxOffHint"><span></span></label>
+      <label for="inboxOffSw" style="font-size:13.5px;cursor:pointer;"><b>All inbox alerts off</b><br><span id="inboxOffHint" style="color:var(--muted);font-size:12.5px;">No pushes or emails for new tickets, replies, live chat messages, feature requests or tickets sent back. You still hear when a ticket is passed to you.</span></label>
+    </div>` +
+    inboxRow('push_new_ticket', 'Push me when a ticket arrives', 'Any studio you can see — this is the one that matters.') +
+    inboxRow('push_user_reply', 'Push me when someone replies', 'A reply on a ticket you are already in, and new messages in a live chat you answered.') +
+    (canSee('requests') ? inboxRow('push_new_feature_request', 'Push me for feature requests', 'A new feature request, or a reply on one.') : '') +
     (canSee('uptime') ? row('push_uptime', 'Push me when a site goes down', 'And again when it is back up. Same moments as the uptime emails.') : '') +
     (canSee('korahealth') ? row('push_kora', 'Push me when Kora needs attention', 'New thumbs-down answers, or help topics that went out of date. Checked daily at 5pm, with a weekly reminder while topics stay out of date.') : '') +
     row('push_chat', 'Push me for team chat messages', 'New messages in General, your groups and direct messages on the Kronara dashboard.') +
-    (canSee('tickets') ? row('push_assigned', 'Push me when a ticket is passed to me', 'When a teammate assigns you a ticket in the Inbox.') : '') +
-    row('email_new_ticket', 'Email me as well', 'Independent of push. Off means push only.') +
+    (canSee('tickets') ? row('push_assigned', 'Push me when a ticket is passed to me', 'When a teammate assigns you a ticket in the Inbox. Stays on with all inbox alerts off.') : '') +
+    (canSee('tickets') ? optRow('email_assigned', 'Email me when a ticket is passed to me', 'Off unless you turn it on.') : '') +
+    inboxRow('email_new_ticket', 'Email me as well', 'Independent of push. Off means push only.') +
     (r.enabled ? '' : '<p style="font-size:12.5px;color:var(--danger,#b91c1c);margin-top:8px;">Push is not configured on the server (VAPID keys unset) — email only until it is.</p>');
 
   devEl.innerHTML = (r.devices || []).length
@@ -3127,6 +3154,11 @@ async function loadPushSettings() {
 
 async function savePushPref(key, val) {
   await api('POST', '/api/push/prefs', { [key]: val });
+}
+
+async function saveInboxOff_(val) {
+  document.querySelectorAll('#notifPrefs .inbox-pref').forEach(el => el.classList.toggle('pref-off', !!val));
+  await api('POST', '/api/push/prefs', { push_inbox_off: !!val });
 }
 
 async function removePushDevice(id) {

@@ -58,6 +58,8 @@ function normalizeImageUrls(input) {
 let Resend;
 try { Resend = require('resend').Resend; } catch(e) {}
 
+const inboxAlerts = require('./lib/inboxAlerts');
+
 function getResend() {
   if (!Resend || !process.env.RESEND_API_KEY) return null;
   return new Resend(process.env.RESEND_API_KEY);
@@ -65,6 +67,20 @@ function getResend() {
 
 // Resolves true when Resend accepted it, false otherwise -- never throws.
 // Existing callers ignore the result; the uptime monitor records it.
+// The Inbox's own emails (new ticket, replies, passed back, no reply) go to
+// ADMIN_EMAIL as before, unless that address is a person here who switched
+// them off: "Email me as well" off, or "All inbox alerts off" on.
+async function sendInboxMail(mail) {
+  try {
+    const to = String(mail && mail.to || '').trim();
+    if (!to) return false;
+    const row = (await pool.query(
+      `SELECT email_new_ticket, push_inbox_off FROM admin_users WHERE LOWER(email)=LOWER($1) LIMIT 1`, [to])).rows[0];
+    if (!inboxAlerts.wantsInboxEmail(row)) return false;
+  } catch (e) { console.error('[email] inbox switch check:', e.message); }
+  return sendMail(mail);
+}
+
 async function sendMail({ to, subject, html, replyTo }) {
   const resend = getResend();
   if (!resend) { console.log('[email] Resend not configured, skipping'); return false; }
@@ -456,6 +472,14 @@ async function initDB() {
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS assigned_admin_id INTEGER`).catch(()=>{});
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ`).catch(()=>{});
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS assigned_by TEXT`).catch(()=>{});
+    // Inbox alert switches (Jud 2026-12-29): one switch for everything the
+    // Inbox sends, leaving "passed to me" on; and an optional email for that.
+    await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_inbox_off BOOLEAN DEFAULT FALSE`).catch(()=>{});
+    await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS email_assigned BOOLEAN DEFAULT FALSE`).catch(()=>{});
+    // A studio sending one of its own tickets up to us (Jud 2026-12-29).
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMPTZ`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS escalated_by TEXT`).catch(()=>{});
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS escalate_note TEXT`).catch(()=>{});
     await client.query(`CREATE TABLE IF NOT EXISTS kora_health_state (
       app_id INTEGER PRIMARY KEY, stale_count INTEGER NOT NULL DEFAULT 0, bad_count INTEGER NOT NULL DEFAULT 0,
       stale_topics TEXT, checked_at TIMESTAMPTZ, last_stale_alert_at TIMESTAMPTZ)`).catch((e) => console.error('[kora health] state table:', e.message));
@@ -1060,7 +1084,7 @@ app.post('/api/hooks/ticket', requireApiKey, async (req, res) => {
 
     // Notify admin via email
     const dashUrl = dashboardLinkUrl();
-    sendMail({
+    sendInboxMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${req.app.name}] ${type === 'bug' ? '🐛 Bug' : '💬 Message'}: ${subject || '(no subject)'}`,
       html: `
@@ -1205,7 +1229,7 @@ app.post('/api/hooks/ticket/:id/reply', requireApiKey, async (req, res) => {
       (fromName || fromEmail) + ': ' + body,
       '/', 'reply', ticket.rows[0].callback_url
     );
-    sendMail({
+    sendInboxMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${req.app.name}] Reply on: ${ticket.rows[0].subject || '(no subject)'}`,
       html: `
@@ -1249,7 +1273,7 @@ app.post('/api/hooks/ticketExtReply', requireApiKey, async (req, res) => {
     );
     await pool.query(`UPDATE tickets SET updated_at=NOW(), status='open' WHERE id=$1`, [id]);
     pushLiveChatMessage(ticket.rows[0], fromName || fromEmail, body);
-    sendMail({
+    sendInboxMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${req.app.name}] Reply on: ${ticket.rows[0].subject || '(no subject)'}`,
       html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;"><p><strong>${fromName || ''}</strong> &lt;${fromEmail}&gt; replied:</p><div style="white-space:pre-wrap;background:#f9fafb;padding:12px;border-radius:6px;">${body}</div>${shots.filter(u => /^https?:/i.test(u)).map(u => `<p><a href="${u}"><img src="${u}" alt="Screenshot" style="max-width:100%;border-radius:6px;"></a></p>`).join('')}${shots.some(u => !/^https?:/i.test(u)) ? '<p>📎 Screenshot attached. Open the ticket to see it.</p>' : ''}</div>`,
@@ -1284,7 +1308,7 @@ app.post('/api/hooks/featureRequest/:id/reply', requireApiKey, async (req, res) 
       (fromName || fromEmail) + ': ' + body,
       '/', 'reply', fr.rows[0].callback_url
     );
-    sendMail({
+    sendInboxMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${req.app.name}] Reply on: ${fr.rows[0].title || '(no title)'}`,
       html: `
@@ -1329,7 +1353,7 @@ app.post('/api/hooks/featureRequestExtReply', requireApiKey, async (req, res) =>
       (fromName || fromEmail) + ': ' + body,
       '/', 'reply', fr.rows[0].callback_url
     );
-    sendMail({
+    sendInboxMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${req.app.name}] Reply on: ${fr.rows[0].title || '(no title)'}`,
       html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;"><p><strong>${fromName || ''}</strong> &lt;${fromEmail}&gt; replied:</p><div style="white-space:pre-wrap;background:#f9fafb;padding:12px;border-radius:6px;">${body}</div></div>`,
@@ -1388,7 +1412,7 @@ app.post('/api/hooks/ticketPassBack', requireApiKey, async (req, res) => {
       (passedBackBy || 'The studio') + ': ' + (note || t.subject || 'passed a ticket back'),
       '/', 'ticket', t.callback_url
     );
-    sendMail({
+    sendInboxMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${t.app_name || 'Support'}] Passed back: ${t.subject || '(no subject)'}`,
       html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
@@ -1405,6 +1429,82 @@ app.post('/api/hooks/ticketPassBack', requireApiKey, async (req, res) => {
   } catch (e) {
     console.error('[hooks/ticketPassBack]', e.message);
     res.json({ ok: false, reason: e.message });
+  }
+});
+
+// ── A studio sends a ticket up to us ──────────────────────────────────────
+//
+// Jud 2026-12-29: "can a business pass a ticket to support from their inbox?"
+// The studio's staff press "Send to Kronara support" on one of their own
+// tickets, or on a conversation in their connected inbox, with a short note.
+//
+// A ticket the person sent straight to their studio is already here (every
+// ticket is, filed under "with a studio"), so it is moved into our queue and
+// the conversation so far is added to it. A conversation from their email,
+// Facebook or WhatsApp inbox is new here: it arrives as a ticket from the
+// staff member who sent it, so our replies go back to them, through the
+// studio's callback like any other reply. Sending the same one twice is a
+// no-op.
+app.post('/api/hooks/escalate', requireApiKey, async (req, res) => {
+  try {
+    const e = inboxAlerts.cleanEscalation(req.body);
+    if (!e.externalId) return res.json({ ok: false, reason: 'Missing externalId' });
+    if (!e.escalatedByEmail) return res.json({ ok: false, reason: 'Missing the staff member who sent it' });
+    const text = inboxAlerts.escalationText(e);
+    const by = e.escalatedByName || e.escalatedByEmail;
+
+    const found = (await pool.query(
+      `SELECT t.*, a.name AS app_name FROM tickets t LEFT JOIN apps a ON a.id=t.app_id
+        WHERE t.external_id=$1 AND t.app_id=$2`, [e.externalId, req.app.id])).rows[0];
+    if (found && found.escalated_at) return res.json({ ok: true, ticketId: found.id, alreadySent: true });
+
+    let ticketId, callbackUrl;
+    if (found) {
+      ticketId = found.id;
+      callbackUrl = found.callback_url;
+      await pool.query(
+        `UPDATE tickets
+            SET destination='kronara', forwarded_at=NULL, forwarded_by=NULL, stale_at=NULL,
+                status='open', escalated_at=NOW(), escalated_by=$2, escalate_note=$3, updated_at=NOW()
+          WHERE id=$1`, [ticketId, by, e.note || null]);
+      await pool.query(
+        `INSERT INTO ticket_messages (ticket_id, sender_type, sender_name, sender_email, body, source)
+         VALUES ($1,'note',$2,$3,$4,'app')`, [ticketId, by, e.escalatedByEmail, text]);
+    } else {
+      ticketId = uuidv4();
+      callbackUrl = e.callbackUrl || null;
+      await pool.query(
+        `INSERT INTO tickets (id, app_id, external_id, tenant_id, from_email, from_name, type, subject, spawn, spawn_name,
+                              callback_url, page_context, destination, escalated_at, escalated_by, escalate_note)
+         VALUES ($1,$2,$3,$4,$5,$6,'message',$7,$8,$9,$10,$11,'kronara',NOW(),$12,$13)`,
+        [ticketId, req.app.id, e.externalId, e.tenantId, e.escalatedByEmail, e.escalatedByName || null, e.subject,
+         e.spawn || null, e.spawnName || null, callbackUrl, JSON.stringify({ escalatedFrom: e.source }), by, e.note || null]);
+      await pool.query(
+        `INSERT INTO ticket_messages (ticket_id, sender_type, sender_name, sender_email, body, source)
+         VALUES ($1,'user',$2,$3,$4,'app')`, [ticketId, by, e.escalatedByEmail, text]);
+    }
+
+    res.json({ ok: true, ticketId });
+
+    const studio = e.spawnName || e.spawn || (found && (found.spawn_name || found.spawn)) || req.app.name;
+    pushToAdmins('⬆ From ' + studio + ' staff', by + ': ' + (e.note || e.subject), '/', 'ticket', callbackUrl);
+    const h = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    sendInboxMail({
+      to: process.env.ADMIN_EMAIL,
+      subject: `[${studio}] Sent up by their staff: ${e.subject}`,
+      html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
+        <div style="background:#6366f1;color:#fff;padding:16px 20px;border-radius:8px 8px 0 0;">
+          <strong>${h(studio)}</strong> sent a ticket up to Kronara support
+        </div>
+        <div style="border:1px solid #e5e7eb;border-top:0;padding:20px;border-radius:0 0 8px 8px;">
+          <div style="white-space:pre-wrap;">${h(text).slice(0, 8000)}</div>
+          <p style="margin-top:16px;"><a href="${dashboardLinkUrl()}" style="display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Open the dashboard</a></p>
+        </div></div>`,
+      replyTo: e.escalatedByEmail
+    }).catch(() => {});
+  } catch (err) {
+    console.error('[hooks/escalate]', err.message);
+    res.json({ ok: false, reason: 'Server error' });
   }
 });
 
@@ -1455,7 +1555,7 @@ app.post('/api/hooks/ticketStale', requireApiKey, async (req, res) => {
         (days || 'several') + ' days: ' + (subject || t.subject || 'a support request'),
       '/', 'ticket', t.callback_url
     );
-    sendMail({
+    sendInboxMail({
       to: process.env.ADMIN_EMAIL,
       subject: `[${t.app_name || 'Support'}] Unanswered at ${who}: ${subject || t.subject || '(no subject)'}`,
       html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
@@ -1783,9 +1883,27 @@ app.post('/api/tickets/:id/assign', requireAdmin, async (req, res) => {
     await pool.query(`INSERT INTO ticket_notes (ticket_id, admin_id, body) VALUES ($1,$2,$3)`,
       [t.id, req.admin.id, '👤 ' + by + ' passed this to ' + who.name + (note ? ': ' + note : '.')]);
     if (to !== req.admin.id) pushToAdmin(to, '👤 ' + by + ' passed you a ticket', (t.subject || 'A ticket') + (note ? ' · ' + note : ''), '/#tickets', 'assigned').catch(() => {});
+    if (to !== req.admin.id) emailAssignee(to, by, t, note).catch(() => {});
     res.json({ ok: true, assigned: who });
   } catch (e) { console.error('[assign]', e); res.json({ ok: false, reason: 'Server error' }); }
 });
+// "Email me when a ticket is passed to me" (off unless they turn it on).
+async function emailAssignee(adminId, by, t, note) {
+  const p = (await pool.query(`SELECT email, COALESCE(email_assigned, FALSE) AS wants FROM admin_users WHERE id=$1`, [adminId])).rows[0];
+  if (!p || !p.wants || !p.email) return false;
+  const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return sendMail({
+    to: p.email,
+    subject: `${by} passed you a ticket: ${t.subject || '(no subject)'}`,
+    html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
+      <p><strong>${e(by)}</strong> passed you a ticket${t.spawn_name || t.spawn ? ' from <strong>' + e(t.spawn_name || t.spawn) + '</strong>' : ''}.</p>
+      <p><strong>Subject:</strong> ${e(t.subject || '(none)')}</p>
+      ${note ? `<div style="white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:6px;">${e(note)}</div>` : ''}
+      <p style="margin-top:16px;"><a href="${dashboardLinkUrl()}" style="display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Open the dashboard</a></p>
+    </div>`
+  });
+}
+
 // One person's devices, if their switch for this category is on.
 async function pushToAdmin(adminId, title, body, url, category) {
   if (!PUSH_READY) return;
@@ -1967,7 +2085,10 @@ async function pushLiveChatMessage(ticket, who, body) {
         WHERE m.ticket_id=$1 AND m.sender_type='admin' ORDER BY m.created_at DESC LIMIT 1`, [ticket.id])).rows[0];
     const ids = last ? [last.id] : (await liveChatAnswerers(ticket.callback_url)).map(r => r.admin_id);
     if (!ids.length) return;
-    const subs = (await pool.query(`SELECT * FROM push_subscriptions WHERE admin_id = ANY($1)`, [ids])).rows;
+    // Their "someone replies" switch and "All inbox alerts off" apply here too.
+    const subs = (await pool.query(
+      `SELECT s.* FROM push_subscriptions s JOIN admin_users a ON a.id = s.admin_id
+        WHERE s.admin_id = ANY($1) AND ${inboxAlerts.pushPrefSql('reply', 'a')}`, [ids])).rows;
     await Promise.all(subs.map(s => webpush.sendNotification(
       { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
       JSON.stringify({ title: '💬 ' + (who || 'Live chat'), body: String(body || '').slice(0, 180), url: '/#livechat', category: 'reply' })
@@ -2188,7 +2309,9 @@ async function pushToAdmins(title, body, url, category, studioUrl) {
   try {
     // Preference is per admin, per category. An admin with push off for a
     // category simply has no rows returned for it.
-    const col = { ticket: 'push_new_ticket', reply: 'push_user_reply', feature_request: 'push_new_feature_request', uptime: 'push_uptime', kora: 'push_kora' }[category] || null;
+    // The category's own switch, plus "All inbox alerts off" for the Inbox's
+    // categories (lib/inboxAlerts.js).
+    const prefOk = inboxAlerts.pushPrefSql(category, 'a');
     // Dashboard staff only hear about what they can open.
     const need = { ticket: ['tickets', 'livechat'], reply: ['tickets', 'requests', 'livechat'], feature_request: ['requests'], uptime: ['uptime'], kora: ['korahealth'] }[category] || null;
     const pageOk = need
@@ -2199,7 +2322,7 @@ async function pushToAdmins(title, body, url, category, studioUrl) {
     const hostOk = `(a.dashboard_hosts IS NULL OR $1 = ANY(string_to_array(a.dashboard_hosts, ',')))`;
     const q = `SELECT s.* FROM push_subscriptions s
                  JOIN admin_users a ON a.id = s.admin_id
-                WHERE ${col ? `COALESCE(a.${col}, TRUE) = TRUE` : 'TRUE'} AND ${pageOk} AND ${hostOk}`;
+                WHERE ${prefOk} AND ${pageOk} AND ${hostOk}`;
     const subs = (await pool.query(q, [host])).rows;
     await sendPush(subs, { title, body: String(body || '').slice(0, 180), url: url || '/', category: category || null });
   } catch (e) {
@@ -2308,6 +2431,9 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
               COALESCE(push_kora,TRUE) AS push_kora,
               COALESCE(push_chat,TRUE) AS push_chat,
               COALESCE(push_assigned,TRUE) AS push_assigned,
+              COALESCE(push_new_feature_request,TRUE) AS push_new_feature_request,
+              COALESCE(push_inbox_off,FALSE) AS push_inbox_off,
+              COALESCE(email_assigned,FALSE) AS email_assigned,
               COALESCE(email_new_ticket,TRUE) AS email_new_ticket
          FROM admin_users WHERE id=$1`, [req.admin.id]);
     res.json({ ok: true, enabled: PUSH_READY, devices: r.rows, prefs: a.rows[0] || {} });
@@ -2320,7 +2446,8 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
 // new ticket but not an email, or both, or neither while you are away.
 app.post('/api/push/prefs', requireAdmin, async (req, res) => {
   try {
-    const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'push_assigned', 'email_new_ticket', 'push_chat'];
+    const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'push_assigned', 'email_new_ticket', 'push_chat',
+                     'push_new_feature_request', 'push_inbox_off', 'email_assigned'];
     const sets = [], vals = [];
     for (const k of allowed) {
       if (typeof req.body[k] === 'boolean') { sets.push(`${k}=$${sets.length + 1}`); vals.push(req.body[k]); }

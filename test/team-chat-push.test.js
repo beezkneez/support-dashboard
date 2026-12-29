@@ -12,7 +12,7 @@ ok(/^app\.post\('\/api\/push\/team-chat', async \(req, res\) => \{\s+if \(!bridg
 ok(route.includes('LOWER(a.email) = ANY($1::text[])') && route.includes('COALESCE(a.push_chat, TRUE) = TRUE'), 'only the named people, and only with chat alerts on');
 ok(route.includes("category: 'chat', convo"), 'tells the phone which conversation');
 ok(/ADD COLUMN IF NOT EXISTS push_chat BOOLEAN DEFAULT TRUE/.test(srv), 'each person has a switch');
-ok(srv.includes("'email_new_ticket', 'push_chat']") && srv.includes('COALESCE(push_chat,TRUE) AS push_chat'), 'the switch can be read and saved');
+ok(/const allowed = \[[^\]]*'push_chat'/.test(srv) && srv.includes('COALESCE(push_chat,TRUE) AS push_chat'), 'the switch can be read and saved');
 ok(pg.includes("row('push_chat'"), 'My phone alerts has the switch');
 // The service worker: where a tap lands.
 function sw(scope) {
