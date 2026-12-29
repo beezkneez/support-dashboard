@@ -448,6 +448,8 @@ async function initDB() {
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_uptime BOOLEAN DEFAULT TRUE`).catch(()=>{});
     // Kora health alerts (2026-11-19): the hourly check's last reading per studio.
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_kora BOOLEAN DEFAULT TRUE`).catch(()=>{});
+    // Team chat on the Kronara dashboard (2026-12-29): its own switch.
+    await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_chat BOOLEAN DEFAULT TRUE`).catch(()=>{});
     // Passing a ticket to a teammate (Jud, 2026-12-24): who it is with, and
     // their own switch for the push that says so.
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_assigned BOOLEAN DEFAULT TRUE`).catch(()=>{});
@@ -2150,12 +2152,19 @@ async function pushToAdmins(title, body, url, category, studioUrl) {
                  JOIN admin_users a ON a.id = s.admin_id
                 WHERE ${col ? `COALESCE(a.${col}, TRUE) = TRUE` : 'TRUE'} AND ${pageOk} AND ${hostOk}`;
     const subs = (await pool.query(q, [host])).rows;
+    await sendPush(subs, { title, body: String(body || '').slice(0, 180), url: url || '/', category: category || null });
+  } catch (e) {
+    console.error('[push]', e.message);
+  }
+}
 
+// One payload to these devices; dead subscriptions are removed.
+async function sendPush(subs, payload) {
     await Promise.all(subs.map(async (s) => {
       try {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify({ title, body: String(body || '').slice(0, 180), url: url || '/', category: category || null })
+          JSON.stringify(payload)
         );
         await pool.query(`UPDATE push_subscriptions SET last_ok = NOW() WHERE id = $1`, [s.id]).catch(() => {});
       } catch (err) {
@@ -2171,10 +2180,30 @@ async function pushToAdmins(title, body, url, category, studioUrl) {
         }
       }
     }));
-  } catch (e) {
-    console.error('[push]', e.message);
-  }
 }
+
+// Team chat on the Kronara dashboard (kronara-admin lib/teamChat.js) sends its
+// message notifications through here, because this is where each person's
+// phones are enrolled ("My phone alerts"). Server to server, bridge secret
+// only. Goes to the named people only, each of whom can switch it off.
+app.post('/api/push/team-chat', async (req, res) => {
+  if (!bridgeTokenOk(req.headers['x-bridge-token'])) return res.status(401).json({ ok: false, reason: 'Invalid bridge token' });
+  const b = req.body || {};
+  const emails = (Array.isArray(b.emails) ? b.emails : []).map(e => String(e || '').trim().toLowerCase()).filter(e => /^[^\s@]+@[^\s@]+$/.test(e)).slice(0, 200);
+  const convo = /^[0-9a-f-]{36}$/i.test(String(b.convo || '')) ? String(b.convo) : '';
+  if (!emails.length || !b.title) return res.status(400).json({ ok: false, reason: 'emails and title are needed' });
+  if (!PUSH_READY) return res.json({ ok: true, sent: 0, reason: 'Push is not configured on the server.' });
+  try {
+    const subs = (await pool.query(
+      `SELECT s.* FROM push_subscriptions s JOIN admin_users a ON a.id = s.admin_id
+        WHERE LOWER(a.email) = ANY($1::text[]) AND COALESCE(a.push_chat, TRUE) = TRUE`, [emails])).rows;
+    await sendPush(subs, { title: String(b.title).slice(0, 100), body: String(b.body || '').slice(0, 180), url: '/', category: 'chat', convo });
+    res.json({ ok: true, sent: subs.length });
+  } catch (e) {
+    console.error('[push team-chat]', e.message);
+    res.status(500).json({ ok: false, reason: e.message });
+  }
+});
 
 // The key the browser needs to subscribe. Public by definition.
 app.get('/api/push/key', requireAdmin, (req, res) => {
@@ -2228,6 +2257,7 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
               COALESCE(push_user_reply,TRUE) AS push_user_reply,
               COALESCE(push_uptime,TRUE) AS push_uptime,
               COALESCE(push_kora,TRUE) AS push_kora,
+              COALESCE(push_chat,TRUE) AS push_chat,
               COALESCE(push_assigned,TRUE) AS push_assigned,
               COALESCE(email_new_ticket,TRUE) AS email_new_ticket
          FROM admin_users WHERE id=$1`, [req.admin.id]);
@@ -2241,7 +2271,7 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
 // new ticket but not an email, or both, or neither while you are away.
 app.post('/api/push/prefs', requireAdmin, async (req, res) => {
   try {
-    const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'push_assigned', 'email_new_ticket'];
+    const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'push_assigned', 'email_new_ticket', 'push_chat'];
     const sets = [], vals = [];
     for (const k of allowed) {
       if (typeof req.body[k] === 'boolean') { sets.push(`${k}=$${sets.length + 1}`); vals.push(req.body[k]); }

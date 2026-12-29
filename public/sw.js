@@ -1,4 +1,4 @@
-const CACHE_NAME = 'supporthub-v2';
+const CACHE_NAME = 'supporthub-v3';
 // Relative to where this worker lives: / on support.kronara.app, /support/ on
 // dashboard.kronara.app.
 const SCOPE = self.registration.scope;
@@ -40,7 +40,8 @@ self.addEventListener('push', e => {
       data: { url: openUrl(d) },
       // Collapses repeats from a burst into one entry rather than a stack of
       // near-identical notifications.
-      tag: 'support-ticket',
+      // Team chat: one entry per conversation.
+      tag: d.category === 'chat' && d.convo ? 'team-chat-' + d.convo : 'support-ticket',
       renotify: true,
     })
   );
@@ -48,6 +49,8 @@ self.addEventListener('push', e => {
 
 // Where a tap should land. In the Kronara dashboard, the matching menu item.
 function openUrl(d) {
+  // Team chat lives on the Kronara dashboard only.
+  if (d.category === 'chat') return new URL('/#teamchat' + (d.convo ? '?c=' + d.convo : ''), IN_DASHBOARD ? SCOPE : 'https://dashboard.kronara.app/').href;
   if (!IN_DASHBOARD) return d.url || '/';
   const tab = d.category === 'feature_request' ? 'requests' : 'tickets';
   return new URL('/#' + tab, SCOPE).href;
