@@ -11,5 +11,10 @@ ok(biz.includes('bridgeScope(req)'), 'a teammate limited to some businesses only
 ok(srv.includes("if (business && business !== 'all')") && srv.includes('${TICKET_BUSINESS_SQL}=$${idx++}'), 'ticket list filters by business');
 ok(pg.includes('id="filterBusiness"') && pg.includes("params.set('business', business)"), 'Inbox has the Business dropdown and sends it');
 ok(pg.includes('loadBusinesses_();') && pg.includes("biz.value = 'all'"), 'dropdown is filled, and reset by the stat tiles');
+// Staging, Aradia and the demos all send the same spawn slug (copied DB), so the
+// key must be the spawn's own URL host, or everything collapses into one entry.
+const keyDef = (srv.match(/const TICKET_BUSINESS_SQL = `([^`]*)`/) || [])[1] || '';
+ok(keyDef.startsWith("COALESCE(${HOST_SQL('t.callback_url')}"), 'businesses are told apart by their own URL, not the shared slug');
+ok(biz.includes('ORDER BY t.created_at DESC'), 'a business is named by its latest name');
 console.log(fails ? `business-filter: ${fails} of ${n} FAILED` : `business-filter: all ${n} passed`);
 process.exit(fails ? 1 : 0);

@@ -1591,9 +1591,15 @@ app.get('/api/hooks/ticket/:id/messages', requireApiKey, async (req, res) => {
 // Which business a ticket came from (Jud, 2026-12-29: "filter by staging or
 // aradia or demo"). The App filter only knows the apps that send tickets in
 // (Kronara Build, Aradia Time), and every business shares one of those, so the
-// business is read off the ticket itself: its spawn slug, or its name when an
-// older spawn sent no slug.
-const TICKET_BUSINESS_SQL = `COALESCE(NULLIF(t.spawn,''), NULLIF(t.spawn_name,''))`;
+// business is read off the ticket itself.
+//
+// Keyed on the host of the spawn's own URL (callback_url), NOT the spawn slug:
+// the slug comes from the spawn's own tenants table, and staging, Aradia and
+// the demos were all copied from one database, so they all send the same slug
+// and the first version of this filter showed one entry for everything. The
+// name is no key either, since a business can rename itself. A ticket with no
+// URL (very old spawns) falls back to its name, then its slug.
+const TICKET_BUSINESS_SQL = `COALESCE(${HOST_SQL('t.callback_url')}, NULLIF(t.spawn_name,''), NULLIF(t.spawn,''))`;
 
 // The businesses that have tickets, for the Inbox's Business filter. A teammate
 // limited to some businesses only sees those.
@@ -1604,15 +1610,22 @@ app.get('/api/tickets/businesses', requireAdmin, async (req, res) => {
     const scope = bridgeScope(req);
     if (scope) { scopeSql = `AND ${HOST_SQL('t.callback_url')} = ANY($1)`; params.push(scope); }
     const r = await pool.query(
+      // Named by the business's most recent name, so a rename shows the new one.
       `SELECT ${TICKET_BUSINESS_SQL} AS key,
-              COALESCE(MAX(NULLIF(t.spawn_name,'')), ${TICKET_BUSINESS_SQL}) AS name,
+              COALESCE((array_agg(t.spawn_name ORDER BY t.created_at DESC)
+                          FILTER (WHERE NULLIF(t.spawn_name,'') IS NOT NULL))[1],
+                       ${TICKET_BUSINESS_SQL}) AS name,
               COUNT(*)::int AS count
        FROM tickets t
        WHERE ${TICKET_BUSINESS_SQL} IS NOT NULL ${scopeSql}
-       GROUP BY 1
-       ORDER BY lower(COALESCE(MAX(NULLIF(t.spawn_name,'')), ${TICKET_BUSINESS_SQL}))`,
+       GROUP BY 1`,
       params
     );
+    // A staging copy can carry the real business's name: tell them apart by address.
+    const seen = {};
+    r.rows.forEach(b => { const k = String(b.name).toLowerCase(); seen[k] = (seen[k] || 0) + 1; });
+    r.rows.forEach(b => { if (seen[String(b.name).toLowerCase()] > 1 && b.key !== b.name) b.name = b.name + ' (' + b.key + ')'; });
+    r.rows.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }));
     res.json({ ok: true, businesses: r.rows });
   } catch(e) {
     console.error('[tickets/businesses]', e);
