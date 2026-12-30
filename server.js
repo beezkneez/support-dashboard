@@ -2466,7 +2466,10 @@ app.post('/api/push/test', requireAdmin, async (req, res) => {
   if (!PUSH_READY) return res.json({ ok: false, reason: 'Push is not configured on the server.' });
   const n = (await pool.query(`SELECT COUNT(*)::int c FROM push_subscriptions WHERE admin_id=$1`, [req.admin.id])).rows[0].c;
   if (!n) return res.json({ ok: false, reason: 'No devices enrolled yet — turn on notifications first.' });
-  await pushToAdmins('Support Dashboard', 'Test notification — push is working.', '/', null);
+  // Only the person who pressed it, on their own devices. It used to go to every
+  // admin through pushToAdmins, whose studio filter left out staff limited to
+  // certain studios, so their test never arrived (Jo 2026-12-29).
+  await pushToAdmin(req.admin.id, 'Kronara support', 'Test notification — push is working on this device.', '/', null);
   res.json({ ok: true, devices: n });
 });
 
