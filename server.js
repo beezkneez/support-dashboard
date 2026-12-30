@@ -2363,13 +2363,16 @@ app.post('/api/push/team-chat', async (req, res) => {
   const b = req.body || {};
   const emails = (Array.isArray(b.emails) ? b.emails : []).map(e => String(e || '').trim().toLowerCase()).filter(e => /^[^\s@]+@[^\s@]+$/.test(e)).slice(0, 200);
   const convo = /^[0-9a-f-]{36}$/i.test(String(b.convo || '')) ? String(b.convo) : '';
+  // Team board assignments and idea comments use this too (Jud, 2026-12-30): the
+  // dashboard page a tap opens. Anything else opens Team chat as before.
+  const tab = ['teamboard', 'ideas'].includes(String(b.tab || '')) ? String(b.tab) : '';
   if (!emails.length || !b.title) return res.status(400).json({ ok: false, reason: 'emails and title are needed' });
   if (!PUSH_READY) return res.json({ ok: true, sent: 0, reason: 'Push is not configured on the server.' });
   try {
     const subs = (await pool.query(
       `SELECT s.* FROM push_subscriptions s JOIN admin_users a ON a.id = s.admin_id
         WHERE LOWER(a.email) = ANY($1::text[]) AND COALESCE(a.push_chat, TRUE) = TRUE`, [emails])).rows;
-    await sendPush(subs, { title: String(b.title).slice(0, 100), body: String(b.body || '').slice(0, 180), url: '/', category: 'chat', convo });
+    await sendPush(subs, { title: String(b.title).slice(0, 100), body: String(b.body || '').slice(0, 180), url: '/', category: 'chat', convo, tab });
     res.json({ ok: true, sent: subs.length });
   } catch (e) {
     console.error('[push team-chat]', e.message);

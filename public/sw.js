@@ -41,7 +41,7 @@ self.addEventListener('push', e => {
       // Collapses repeats from a burst into one entry rather than a stack of
       // near-identical notifications.
       // Team chat: one entry per conversation.
-      tag: d.category === 'chat' && d.convo ? 'team-chat-' + d.convo : 'support-ticket',
+      tag: d.category === 'chat' && d.tab ? 'team-' + d.tab + '-' + Date.now() : d.category === 'chat' && d.convo ? 'team-chat-' + d.convo : 'support-ticket',
       renotify: true,
     })
   );
@@ -50,6 +50,8 @@ self.addEventListener('push', e => {
 // Where a tap should land. In the Kronara dashboard, the matching menu item.
 function openUrl(d) {
   // Team chat lives on the Kronara dashboard only.
+  // Team board and Ideas (Jud, 2026-12-30): open that page instead.
+  if (d.category === 'chat' && (d.tab === 'teamboard' || d.tab === 'ideas')) return new URL('/#' + d.tab, IN_DASHBOARD ? SCOPE : 'https://dashboard.kronara.app/').href;
   if (d.category === 'chat') return new URL('/#teamchat' + (d.convo ? '?c=' + d.convo : ''), IN_DASHBOARD ? SCOPE : 'https://dashboard.kronara.app/').href;
   if (!IN_DASHBOARD) return d.url || '/';
   const tab = d.category === 'feature_request' ? 'requests' : 'tickets';
