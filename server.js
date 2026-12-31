@@ -2365,7 +2365,8 @@ app.post('/api/push/team-chat', async (req, res) => {
   const convo = /^[0-9a-f-]{36}$/i.test(String(b.convo || '')) ? String(b.convo) : '';
   // Team board assignments and idea comments use this too (Jud, 2026-12-30): the
   // dashboard page a tap opens. Anything else opens Team chat as before.
-  const tab = ['teamboard', 'ideas'].includes(String(b.tab || '')) ? String(b.tab) : '';
+  // Reminders too (Jud, 2026-12-31): each person's own reminder at its time.
+  const tab = ['teamboard', 'ideas', 'reminders'].includes(String(b.tab || '')) ? String(b.tab) : '';
   if (!emails.length || !b.title) return res.status(400).json({ ok: false, reason: 'emails and title are needed' });
   if (!PUSH_READY) return res.json({ ok: true, sent: 0, reason: 'Push is not configured on the server.' });
   try {

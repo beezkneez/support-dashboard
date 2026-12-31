@@ -29,6 +29,7 @@ ok(swSrc.includes("'team-chat-' + d.convo"), 'one notification per conversation,
 ok(sw('https://dashboard.kronara.app/support/')({ category: 'chat', tab: 'teamboard' }) === 'https://dashboard.kronara.app/#teamboard', 'team board push opens the team board');
 ok(sw('https://support.kronara.app/')({ category: 'chat', tab: 'ideas' }) === 'https://dashboard.kronara.app/#ideas', 'idea push opens Ideas, from support.kronara.app too');
 ok(sw('https://dashboard.kronara.app/support/')({ category: 'chat', tab: 'billing', convo: c }) === 'https://dashboard.kronara.app/#teamchat?c=' + c, 'an unknown tab falls back to Team chat');
-ok(/const tab = \['teamboard', 'ideas'\]\.includes/.test(srv) && srv.includes("category: 'chat', convo, tab"), 'the route passes only known tabs on');
+ok(sw('https://dashboard.kronara.app/support/')({ category: 'chat', tab: 'reminders' }) === 'https://dashboard.kronara.app/#reminders', 'a reminder opens Reminders');
+ok(/const tab = \['teamboard', 'ideas', 'reminders'\]\.includes/.test(srv) && srv.includes("category: 'chat', convo, tab"), 'the route passes only known tabs on');
 console.log(fails ? `team-chat-push: ${fails} of ${n} FAILED` : `team-chat-push: all ${n} passed`);
 process.exit(fails ? 1 : 0);

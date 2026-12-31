@@ -51,7 +51,8 @@ self.addEventListener('push', e => {
 function openUrl(d) {
   // Team chat lives on the Kronara dashboard only.
   // Team board and Ideas (Jud, 2026-12-30): open that page instead.
-  if (d.category === 'chat' && (d.tab === 'teamboard' || d.tab === 'ideas')) return new URL('/#' + d.tab, IN_DASHBOARD ? SCOPE : 'https://dashboard.kronara.app/').href;
+  // Reminders (Jud, 2026-12-31): the Reminders page.
+  if (d.category === 'chat' && (d.tab === 'teamboard' || d.tab === 'ideas' || d.tab === 'reminders')) return new URL('/#' + d.tab, IN_DASHBOARD ? SCOPE : 'https://dashboard.kronara.app/').href;
   if (d.category === 'chat') return new URL('/#teamchat' + (d.convo ? '?c=' + d.convo : ''), IN_DASHBOARD ? SCOPE : 'https://dashboard.kronara.app/').href;
   if (!IN_DASHBOARD) return d.url || '/';
   const tab = d.category === 'feature_request' ? 'requests' : 'tickets';
