@@ -1984,6 +1984,12 @@ async function dashSupportName(email) {
   const r = (await pool.query(`SELECT support_name, name FROM agent_profiles WHERE LOWER(email)=LOWER($1)`, [email || '']).catch(() => ({ rows: [] }))).rows[0];
   return { support: (r && String(r.support_name || '').trim()) || '', profile: (r && String(r.name || '').trim()) || '' };
 }
+// The support person's dashboard profile photo, as a link the studio's app can
+// show beside their reply (Jud 2026-12-31). '' when they have no photo.
+async function supportPhotoUrl(email) {
+  const r = (await pool.query(`SELECT EXTRACT(EPOCH FROM updated_at)::bigint AS v FROM agent_profiles WHERE LOWER(email)=LOWER($1) AND photo <> ''`, [email || '']).catch(() => ({ rows: [] }))).rows[0];
+  return r ? uptimeSelfUrl() + '/agent-photo/' + require('./lib/kicketSupport').photoId(email) + '?v=' + r.v : '';
+}
 async function chatNameOf(admin) {
   const r = (await pool.query(`SELECT chat_name, name, email FROM admin_users WHERE id=$1`, [admin.id]).catch(() => ({ rows: [] }))).rows[0];
   const dn = await dashSupportName((r && r.email) || admin.email);
@@ -1996,6 +2002,7 @@ async function postAdminMessage(id, admin, body, shots) {
     shots = shots || [];
     const shot = shots[0] || null; // legacy single-column compat
     const sender = await chatNameOf(admin);
+    const senderPhoto = await supportPhotoUrl(admin.email).catch(() => '');
 
     const ticket = await pool.query(
       'SELECT t.*, a.name as app_name, a.color as app_color, a.api_key as app_api_key, a.callback_url as app_callback_url FROM tickets t LEFT JOIN apps a ON a.id=t.app_id WHERE t.id=$1',
@@ -2036,7 +2043,8 @@ async function postAdminMessage(id, admin, body, shots) {
           imageUrl: shot,
           imageUrls: shots,
           senderName: sender,
-          senderEmail: admin.email || ''
+          senderEmail: admin.email || '',
+          senderPhoto
         })
       }).catch(err => console.error('[reply→app callback]', err.message));
     }
@@ -3992,6 +4000,24 @@ app.post('/api/inbound-email', async (req, res) => {
 
 // ── Kicket support (2026-12-31) ────────────────────────────────────
 // Its own database, inbox, live chat and Online switch; see lib/kicketSupport.js.
+// Support people's profile photos, shown beside their replies in the studios'
+// apps (public: customers see them). The id is made from the email, never the email.
+app.get('/agent-photo/:id', async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    if (!/^[0-9a-f]{16}$/.test(id)) return res.status(404).end();
+    const { photoId } = require('./lib/kicketSupport');
+    const rows = (await pool.query(`SELECT email, photo FROM agent_profiles WHERE photo <> ''`).catch(() => ({ rows: [] }))).rows;
+    const row = rows.find(r => photoId(r.email) === id);
+    if (!row) return res.status(404).end();
+    res.set('Cache-Control', 'public, max-age=3600');
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(row.photo);
+    if (m) return res.type(m[1]).send(Buffer.from(m[2], 'base64'));
+    if (/^https:\/\//.test(row.photo)) return res.redirect(302, row.photo);
+    res.status(404).end();
+  } catch (e) { res.status(404).end(); }
+});
+
 require('./lib/kicketSupport').register(app, {
   pool, requireAdmin, sendMail, sendPush, pushReady: () => PUSH_READY,
   fromAddress: (name) => {

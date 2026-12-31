@@ -2285,6 +2285,14 @@ const KK_NOTE = {
   away: '<b style="color:var(--warn)">Away.</b> Organizers are told someone will reply by email. Messages still show here.',
   offline: '<b>Offline.</b> Messages still come in here. Replies they haven\'t seen are emailed to them after a few minutes.',
 };
+// When someone last used this page (Jud 2026-12-31): hidden or untouched for
+// 10 minutes, the Kicket check-in says idle and customers see them as away.
+const KK_ACTIVE = { at: Date.now() };
+['mousemove', 'keydown', 'touchstart', 'scroll', 'click'].forEach(ev => window.addEventListener(ev, () => {
+  const was = Date.now() - KK_ACTIVE.at > 10 * 60 * 1000; KK_ACTIVE.at = Date.now();
+  if (was && STATE.admin && canSee('kicket')) kkLoad_();   // back: online again straight away
+}, { passive: true, capture: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) KK_ACTIVE.at = Date.now(); });
 function kkStop_() {
   if (KK.listTimer) { clearInterval(KK.listTimer); KK.listTimer = null; }
   if (KK.chatTimer) { clearInterval(KK.chatTimer); KK.chatTimer = null; }
@@ -2297,7 +2305,10 @@ function kkStart_() {
 function kkPaint_() {
   document.querySelectorAll('#kkStatus .lc-pill').forEach(b => b.classList.toggle('on', b.dataset.s === KK.status));
   document.querySelectorAll('#kkTabs .lc-pill').forEach(b => b.classList.toggle('on', b.dataset.t === KK.tab));
-  const n = document.getElementById('kkStatusNote'); if (n) n.innerHTML = KK_NOTE[KK.status] || '';
+  const n = document.getElementById('kkStatusNote');
+  if (n) n.innerHTML = (KK.idle && KK.status === 'online')
+    ? '<b>Showing as away.</b> This page was hidden or untouched for 10 minutes, so customers see you as away. Move the mouse or tap here and you\'re back online.'
+    : (KK_NOTE[KK.status] || '');
 }
 async function kkSetStatus_(s) {
   KK.status = s; kkPaint_();
@@ -2313,13 +2324,15 @@ function kkBadge_(counts) {
 }
 async function kkLoad_() {
   const onPage = CURRENT_PAGE === 'kicket';
-  const r = await api('GET', '/api/kicket?tab=' + encodeURIComponent(onPage ? KK.tab : 'live') + (onPage && KK.q ? '&q=' + encodeURIComponent(KK.q) : '')).catch(() => null);
+  const idle = Date.now() - KK_ACTIVE.at > 10 * 60 * 1000;   // IDLE_MIN in lib/kicketSupport.js
+  const r = await api('GET', '/api/kicket?tab=' + encodeURIComponent(onPage ? KK.tab : 'live') + (onPage && KK.q ? '&q=' + encodeURIComponent(KK.q) : '') + (idle ? '&idle=1' : '')).catch(() => null);
   if (!r) return;
   if (!r.ok) {
     if (onPage) document.getElementById('kkList').innerHTML = '<p class="lc-note" style="padding:16px;">' + esc(r.reason || 'Couldn\'t load Kicket support.') + '</p>';
     return;
   }
   KK.status = r.status || 'offline';
+  KK.idle = !!r.idle;
   kkBadge_(r.counts);
   if (CURRENT_PAGE !== 'kicket') return;
   KK.list = r.list || [];
