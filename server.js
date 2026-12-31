@@ -81,12 +81,12 @@ async function sendInboxMail(mail) {
   return sendMail(mail);
 }
 
-async function sendMail({ to, subject, html, replyTo }) {
+async function sendMail({ to, subject, html, replyTo, from }) {
   const resend = getResend();
   if (!resend) { console.log('[email] Resend not configured, skipping'); return false; }
   try {
     const r = await resend.emails.send({
-      from: process.env.RESEND_FROM || 'Support <support@example.com>',
+      from: from || process.env.RESEND_FROM || 'Support <support@example.com>',
       to: Array.isArray(to) ? to : [to],
       subject,
       html,
@@ -464,6 +464,8 @@ async function initDB() {
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_uptime BOOLEAN DEFAULT TRUE`).catch(()=>{});
     // Kora health alerts (2026-11-19): the hourly check's last reading per studio.
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_kora BOOLEAN DEFAULT TRUE`).catch(()=>{});
+    // Kicket support's own phone alert (2026-12-31, lib/kicketSupport.js).
+    await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_kicket BOOLEAN DEFAULT TRUE`).catch(()=>{});
     // Team chat on the Kronara dashboard (2026-12-29): its own switch.
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_chat BOOLEAN DEFAULT TRUE`).catch(()=>{});
     // Dashboard Reminders have their own switch (Jud, 2026-12-31).
@@ -2439,6 +2441,7 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
               COALESCE(push_user_reply,TRUE) AS push_user_reply,
               COALESCE(push_uptime,TRUE) AS push_uptime,
               COALESCE(push_kora,TRUE) AS push_kora,
+              COALESCE(push_kicket,TRUE) AS push_kicket,
               COALESCE(push_chat,TRUE) AS push_chat,
               COALESCE(push_reminders,TRUE) AS push_reminders,
               COALESCE(push_assigned,TRUE) AS push_assigned,
@@ -2458,7 +2461,7 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
 app.post('/api/push/prefs', requireAdmin, async (req, res) => {
   try {
     const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'push_assigned', 'email_new_ticket', 'push_chat', 'push_reminders',
-                     'push_new_feature_request', 'push_inbox_off', 'email_assigned'];
+                     'push_new_feature_request', 'push_inbox_off', 'email_assigned', 'push_kicket'];
     const sets = [], vals = [];
     for (const k of allowed) {
       if (typeof req.body[k] === 'boolean') { sets.push(`${k}=$${sets.length + 1}`); vals.push(req.body[k]); }
@@ -3952,6 +3955,16 @@ app.post('/api/inbound-email', async (req, res) => {
     console.error('[inbound]', e);
     res.json({ ok: false });
   }
+});
+
+// ── Kicket support (2026-12-31) ────────────────────────────────────
+// Its own database, inbox, live chat and Online switch; see lib/kicketSupport.js.
+require('./lib/kicketSupport').register(app, {
+  pool, requireAdmin, sendMail, sendPush, pushReady: () => PUSH_READY,
+  fromAddress: (name) => {
+    const m = /<([^>]+)>/.exec(process.env.RESEND_FROM || '');
+    return m ? name + ' <' + m[1] + '>' : undefined;
+  },
 });
 
 // ── SPA Fallback ────────────────────────────────────────────────────

@@ -397,6 +397,11 @@
         Live chat
         <span id="liveChatBadge" class="badge hidden">0</span>
       </a>
+      <a href="#" data-page="kicket" onclick="showPage('kicket')">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4h12v3a1.5 1.5 0 0 0 0 3v3H2v-3a1.5 1.5 0 0 0 0-3z"/><path d="M9 4v9" stroke-dasharray="1.5 1.5"/></svg>
+        Kicket
+        <span id="kicketBadge" class="badge hidden">0</span>
+      </a>
       <a href="#" data-page="requests" onclick="showPage('requests')">
         <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 1l1.6 4.8L14 6l-3.2 3.2L11.6 14 8 11.4 4.4 14l.8-4.8L2 6l4.4-.2z"/></svg>
         Requests
@@ -490,6 +495,33 @@
       <div class="lc-wrap">
         <div class="card lc-list" style="padding:0;overflow:hidden;" id="lcList"></div>
         <div class="card" id="lcChat"><p class="lc-note">Pick a chat on the left.</p></div>
+      </div>
+    </div>
+
+    <!-- ── Kicket support (2026-12-31) ── -->
+    <div id="pageKicket" class="hidden">
+      <h1 class="page-title">Kicket support</h1>
+      <div class="card">
+        <p class="lc-note" style="margin-bottom:12px;">Organizers on Kicket write from <b>Help &amp; chat</b> in their dashboard. This is Kicket's own inbox and live chat, kept apart from Kronara support. While you're Online here, organizers see a green dot and your first name.</p>
+        <div class="lc-status" id="kkStatus">
+          <button class="lc-pill" data-s="online" onclick="kkSetStatus_('online')"><span class="dot" style="background:var(--success)"></span>Online</button>
+          <button class="lc-pill" data-s="away" onclick="kkSetStatus_('away')"><span class="dot" style="background:var(--warn)"></span>Away</button>
+          <button class="lc-pill" data-s="offline" onclick="kkSetStatus_('offline')"><span class="dot" style="background:var(--muted)"></span>Offline</button>
+        </div>
+        <div class="lc-note" id="kkStatusNote"></div>
+        <div class="lc-note" id="kkTeam" style="margin-top:4px;"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+        <div class="lc-status" id="kkTabs" style="margin:0;">
+          <button class="lc-pill" data-t="live" onclick="kkTab_('live')">Live now <span id="kkCountLive"></span></button>
+          <button class="lc-pill" data-t="open" onclick="kkTab_('open')">Open <span id="kkCountOpen"></span></button>
+          <button class="lc-pill" data-t="closed" onclick="kkTab_('closed')">Closed</button>
+        </div>
+        <input type="text" id="kkSearch" placeholder="Search name, email or subject" oninput="kkSearch_()" style="flex:1;min-width:180px;max-width:320px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--input-bg);color:var(--input-text);">
+      </div>
+      <div class="lc-wrap">
+        <div class="card lc-list" style="padding:0;overflow:hidden;" id="kkList"></div>
+        <div class="card" id="kkChat"><p class="lc-note">Pick a conversation on the left.</p></div>
       </div>
     </div>
 
@@ -945,12 +977,13 @@ function showPage(page) {
     if ((location.hash || '').slice(1) !== top && !PAGE_OWNER[page]) history.replaceState(null, '', '#' + top);
     try { if (window.parent !== window) window.parent.postMessage({ kind: 'support-page', page: top }, location.origin); } catch (e) {}
   }
-  ['Dashboard', 'LiveChat', 'Tickets', 'TicketDetail', 'Requests', 'RequestDetail', 'DevTracker', 'DevTree', 'Changelog', 'KoraHealth', 'KoraChatDetail', 'Tenants', 'Uptime', 'Alerts', 'Settings'].forEach(p => {
+  ['Dashboard', 'LiveChat', 'Kicket', 'Tickets', 'TicketDetail', 'Requests', 'RequestDetail', 'DevTracker', 'DevTree', 'Changelog', 'KoraHealth', 'KoraChatDetail', 'Tenants', 'Uptime', 'Alerts', 'Settings'].forEach(p => {
     document.getElementById('page' + p).classList.add('hidden');
   });
   document.querySelectorAll('.sidebar nav a').forEach(a => a.classList.remove('active'));
   if (page !== 'uptime') stopUptimeTimers_();
   if (page !== 'livechat') stopLiveChatTimers_();
+  if (page !== 'kicket') kkStop_();
 
   if (page === 'dashboard') {
     document.getElementById('pageDashboard').classList.remove('hidden');
@@ -960,6 +993,10 @@ function showPage(page) {
     document.getElementById('pageLiveChat').classList.remove('hidden');
     document.querySelector('[data-page=livechat]').classList.add('active');
     startLiveChat_();
+  } else if (page === 'kicket') {
+    document.getElementById('pageKicket').classList.remove('hidden');
+    document.querySelector('[data-page=kicket]').classList.add('active');
+    kkStart_();
   } else if (page === 'tickets') {
     document.getElementById('pageTickets').classList.remove('hidden');
     document.querySelector('[data-page=tickets]').classList.add('active');
@@ -2228,6 +2265,143 @@ async function endLiveChat_(id) {
 // Runs in a background tab too, so leaving this open behind other windows keeps you Online.
 setInterval(() => { if (STATE.admin && canSee('livechat')) loadLiveChats_(); }, 30000);
 
+// ── Kicket support (2026-12-31) ───────────────────────────────────
+// Kicket organizers' chats and tickets in one list (lib/kicketSupport.js).
+// Its Online switch is separate from Live chat's. The list refreshes every 5s
+// and an open conversation every 3s while this page shows; the 30s check-in
+// below keeps you Online from any page.
+const KK = { status: 'offline', tab: 'live', q: '', list: [], open: null, since: null, seen: {}, listTimer: null, chatTimer: null, busy: false, searchT: null };
+const KK_NOTE = {
+  online: '<b style="color:var(--success)">Online for Kicket.</b> Organizers see a green dot and your first name, and get "usually replies in a few minutes".',
+  away: '<b style="color:var(--warn)">Away.</b> Organizers are told someone will reply by email. Messages still show here.',
+  offline: '<b>Offline.</b> Messages still come in here. Replies they haven\'t seen are emailed to them after a few minutes.',
+};
+function kkStop_() {
+  if (KK.listTimer) { clearInterval(KK.listTimer); KK.listTimer = null; }
+  if (KK.chatTimer) { clearInterval(KK.chatTimer); KK.chatTimer = null; }
+}
+function kkStart_() {
+  kkStop_(); kkLoad_();
+  KK.listTimer = setInterval(() => { if (!document.hidden) kkLoad_(); }, 5000);
+  if (KK.open) kkOpen_(KK.open, true);
+}
+function kkPaint_() {
+  document.querySelectorAll('#kkStatus .lc-pill').forEach(b => b.classList.toggle('on', b.dataset.s === KK.status));
+  document.querySelectorAll('#kkTabs .lc-pill').forEach(b => b.classList.toggle('on', b.dataset.t === KK.tab));
+  const n = document.getElementById('kkStatusNote'); if (n) n.innerHTML = KK_NOTE[KK.status] || '';
+}
+async function kkSetStatus_(s) {
+  KK.status = s; kkPaint_();
+  const r = await api('POST', '/api/kicket/presence', { status: s }).catch(() => null);
+  if (!r || !r.ok) { const n = document.getElementById('kkStatusNote'); if (n) n.innerHTML = '<span style="color:var(--danger)">' + esc((r && r.reason) || 'Couldn\'t save that. Check your connection and try again.') + '</span>'; }
+}
+function kkTab_(t) { KK.tab = t; kkPaint_(); kkLoad_(); }
+function kkSearch_() { clearTimeout(KK.searchT); KK.searchT = setTimeout(() => { KK.q = document.getElementById('kkSearch').value.trim(); kkLoad_(); }, 300); }
+function kkBadge_(counts) {
+  const b = document.getElementById('kicketBadge'); if (!b) return;
+  const w = (counts && counts.waiting) || 0;
+  b.textContent = w; b.classList.toggle('hidden', !w);
+}
+async function kkLoad_() {
+  const onPage = CURRENT_PAGE === 'kicket';
+  const r = await api('GET', '/api/kicket?tab=' + encodeURIComponent(onPage ? KK.tab : 'live') + (onPage && KK.q ? '&q=' + encodeURIComponent(KK.q) : '')).catch(() => null);
+  if (!r) return;
+  if (!r.ok) {
+    if (onPage) document.getElementById('kkList').innerHTML = '<p class="lc-note" style="padding:16px;">' + esc(r.reason || 'Couldn\'t load Kicket support.') + '</p>';
+    return;
+  }
+  KK.status = r.status || 'offline';
+  kkBadge_(r.counts);
+  if (CURRENT_PAGE !== 'kicket') return;
+  KK.list = r.list || [];
+  kkPaint_();
+  const c = r.counts || {};
+  document.getElementById('kkCountLive').textContent = c.live ? '(' + c.live + ')' : '';
+  document.getElementById('kkCountOpen').textContent = c.open ? '(' + c.open + ')' : '';
+  const others = (r.team || []).filter(t => !t.me);
+  document.getElementById('kkTeam').textContent = others.length ? 'Also on Kicket: ' + others.map(t => t.name + (t.status === 'away' ? ' (away)' : '')).join(', ') : '';
+  const list = document.getElementById('kkList');
+  if (!KK.list.length) {
+    list.innerHTML = '<p class="lc-note" style="padding:16px;">' + ({ live: 'Nobody is chatting right now.', open: 'No open conversations.', closed: 'Nothing closed yet.' }[KK.tab]) + '</p>';
+    return;
+  }
+  list.innerHTML = KK.list.map(x => {
+    const last = (x.last_from === 'agent' ? (x.last_name || 'Support') + ': ' : '') + (x.last_body || x.subject || '');
+    return '<div class="lc-row' + (x.id === KK.open ? ' sel' : '') + '" data-id="' + esc(x.id) + '" onclick="kkOpen_(this.dataset.id)">' +
+      '<div class="who"><span>' + esc(x.name || x.email) + '</span><span class="where">' + timeAgo(x.last_at || x.updated_at) + '</span></div>' +
+      '<div class="where">' + esc(x.email) + (x.last_from === 'user' && x.status !== 'closed' ? ' · <span class="waiting">waiting for you</span>' : '') + '</div>' +
+      '<div class="last">' + esc(String(last).replace(/\s+/g, ' ').slice(0, 140)) + '</div></div>';
+  }).join('');
+}
+function kkBubble_(m) {
+  if (m.sender_type === 'system') return '<div class="lc-note" style="text-align:center;margin:10px 0;">' + esc(m.body) + '</div>';
+  const mine = m.sender_type === 'agent';
+  return '<div class="msg-bubble ' + (mine ? 'admin' : 'user') + '"><div class="msg-header"><span class="sender' + (mine ? ' admin-sender' : '') + '">' +
+    (mine ? agentFace_(m.sender_email, m.sender_name, 22) : '') + esc(m.sender_name || (mine ? 'Support' : 'Organizer')) + '</span><span class="time">' +
+    new Date(m.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '</span></div>' +
+    '<div class="msg-body">' + esc(m.body) + '</div></div>';
+}
+async function kkOpen_(id, keep) {
+  if (KK.open !== id || !keep) { KK.open = id; KK.since = null; KK.seen = {}; }
+  if (KK.chatTimer) clearInterval(KK.chatTimer);
+  document.querySelectorAll('#kkList .lc-row').forEach(r => r.classList.toggle('sel', r.dataset.id === id));
+  const r = await api('GET', '/api/kicket/' + encodeURIComponent(id)).catch(() => null);
+  const box = document.getElementById('kkChat');
+  if (!r || !r.ok) { box.innerHTML = '<p class="lc-note">Couldn\'t open that conversation.</p>'; return; }
+  const c = r.chat, closed = c.status === 'closed';
+  const seen = c.seenAt ? 'Last on their Help page ' + timeAgo(c.seenAt) : 'Not seen on their Help page yet';
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:12px;">' +
+      '<div><div style="font-weight:700;font-size:16px;">' + esc(c.name || c.email) + '</div>' +
+      '<div class="lc-note">' + esc(c.email) + ' · ' + esc(seen) + (c.earlier ? ' · ' + c.earlier + ' earlier conversation' + (c.earlier > 1 ? 's' : '') + ' below' : '') + '</div></div>' +
+      '<div style="display:flex;gap:6px;flex-shrink:0;">' +
+        (closed ? '<button class="btn btn-ghost btn-sm" onclick="kkAct_(\'reopen\')">Reopen</button>' : '<button class="btn btn-ghost btn-sm" onclick="kkAct_(\'close\')">Close</button>') +
+      '</div></div>' +
+    '<div class="lc-thread message-thread" id="kkThread"></div>' +
+    '<div class="lc-box"><textarea id="kkReply" placeholder="Type a reply. It shows in their Help &amp; chat, and by email if they don\'t see it in a few minutes."></textarea>' +
+    '<button class="btn btn-primary" id="kkSend" onclick="kkSend_()">Send</button></div>' +
+    '<div class="lc-note" style="margin-top:6px;">Enter adds a new line. Press Send to send.</div>' +
+    '<div class="lc-note" id="kkMsg" style="margin-top:4px;"></div>';
+  KK.seen = {}; kkAppend_(r.messages || []);
+  KK.chatTimer = setInterval(() => { if (!document.hidden) kkPoll_(); }, 3000);
+}
+function kkAppend_(msgs) {
+  const t = document.getElementById('kkThread'); if (!t) return;
+  const near = t.scrollHeight - t.scrollTop - t.clientHeight < 80;
+  let added = 0;
+  msgs.forEach(m => {
+    KK.since = m.created_at;
+    if (KK.seen[m.id]) return;
+    KK.seen[m.id] = 1; added++;
+    t.insertAdjacentHTML('beforeend', kkBubble_(m));
+  });
+  if (added && (near || t.childElementCount === added)) t.scrollTop = t.scrollHeight;
+}
+async function kkPoll_() {
+  if (!KK.open || CURRENT_PAGE !== 'kicket') return;
+  const r = await api('GET', '/api/kicket/' + encodeURIComponent(KK.open) + (KK.since ? '?since=' + encodeURIComponent(KK.since) : '')).catch(() => null);
+  if (r && r.ok) kkAppend_(r.messages || []);
+}
+async function kkSend_() {
+  const ta = document.getElementById('kkReply'); const body = (ta.value || '').trim();
+  if (!body || KK.busy || !KK.open) return;
+  KK.busy = true; const btn = document.getElementById('kkSend'); btn.disabled = true;
+  const r = await api('POST', '/api/kicket/' + encodeURIComponent(KK.open) + '/reply', { body }).catch(() => null);
+  KK.busy = false; btn.disabled = false;
+  if (!r || !r.ok) { document.getElementById('kkMsg').innerHTML = '<span style="color:var(--danger)">' + esc((r && r.reason) || 'Couldn\'t send. Try again.') + '</span>'; return; }
+  ta.value = ''; document.getElementById('kkMsg').textContent = '';
+  kkPoll_(); kkLoad_();
+}
+async function kkAct_(act) {
+  if (!KK.open) return;
+  const r = await api('POST', '/api/kicket/' + encodeURIComponent(KK.open) + '/' + act).catch(() => null);
+  if (!r || !r.ok) { const m = document.getElementById('kkMsg'); if (m) m.innerHTML = '<span style="color:var(--danger)">' + esc((r && r.reason) || 'That didn\'t work. Try again.') + '</span>'; return; }
+  if (act === 'close') { KK.open = null; kkStop_(); kkStart_(); document.getElementById('kkChat').innerHTML = '<p class="lc-note">Closed. It\'s on the Closed tab, and opens again if they write.</p>'; }
+  else kkOpen_(KK.open);
+  kkLoad_();
+}
+setInterval(() => { if (STATE.admin && canSee('kicket')) kkLoad_(); }, 30000);
+
 function setUptimeBadge_(n) {
   const b = document.getElementById('uptimeBadge');
   if (!b) return;
@@ -3196,6 +3370,7 @@ async function loadPushSettings() {
     (canSee('requests') ? inboxRow('push_new_feature_request', 'Push me for feature requests', 'A new feature request, or a reply on one.') : '') +
     (canSee('uptime') ? row('push_uptime', 'Push me when a site goes down', 'And again when it is back up. Same moments as the uptime emails.') : '') +
     (canSee('korahealth') ? row('push_kora', 'Push me when Kora needs attention', 'New thumbs-down answers, or help topics that went out of date. Checked daily at 5pm, with a weekly reminder while topics stay out of date.') : '') +
+    (canSee('kicket') ? row('push_kicket', 'Push me for Kicket support', 'A new message from a Kicket organizer. Once you have answered one, only you hear about their next messages.') : '') +
     row('push_chat', 'Push me for team chat messages', 'New messages in General, your groups and direct messages on the Kronara dashboard.') +
     row('push_reminders', 'Push me for my reminders', 'At the time you set on a reminder in Reminders on the Kronara dashboard.') +
     (canSee('tickets') ? row('push_assigned', 'Push me when a ticket is passed to me', 'When a teammate assigns you a ticket in the Inbox. Stays on with all inbox alerts off.') : '') +
