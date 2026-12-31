@@ -6,34 +6,45 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SupportHub">
-<meta name="theme-color" content="#1e1b4b">
+<meta name="theme-color" content="#16130F">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <title>SupportHub</title>
+<script>/* Theme before anything draws (see applyTheme below). */try{var q=new URLSearchParams(location.search),t=q.get('theme'),c=localStorage.getItem('theme');if(q.get('embed')?t!=='light':(c==='dark'||(c!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)))document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 <style>
+  /* Kronara Gold (Jud 2026-12-31): the same light/dark pair as the Kronara
+     dashboard and the studio apps' Kronara Gold theme. Light = warm stone with
+     a deep gold accent (white text on it, 5.2:1); dark = neutral charcoals with
+     Kronara gold (dark text on it, 8.9:1). No blue or purple anywhere. */
   :root {
-    --bg: #f8fafc; --surface: #ffffff; --border: #e2e8f0;
-    --text: #1e293b; --muted: #64748b; --accent: #6366f1;
-    --accent-light: #eef2ff; --success: #22c55e; --warn: #f59e0b;
-    --danger: #ef4444; --info: #3b82f6; --radius: 10px;
-    --sidebar-bg: #1e1b4b; --input-bg: #ffffff; --input-text: #1e293b;
+    --bg: #F4F1EA; --surface: #FFFFFF; --border: #E4DED2;
+    --text: #1E1D1A; --muted: #6B665C; --accent: #8A671C; --on-accent: #FFFFFF;
+    --accent-light: #F3EAD6; --accent-ink: #5A4310; --accent-hover: #74561A;
+    --success: #2E7D4F; --warn: #B54D00;
+    --danger: #B83A32; --info: #8A671C; --radius: 10px;
+    --sidebar-bg: #16130F; --input-bg: #ffffff; --input-text: #1E1D1A;
+    --chip-bg: #F1EDE4; --chip-text: #3A362F; --sw-off: #D6D0C4;
     --note-bg: #fefce8; --note-border: #fde68a; --note-text: #92400e;
-    --shadow: 0 4px 24px rgba(0,0,0,.06);
+    --shadow: 0 1px 2px rgba(40,30,10,.05), 0 8px 24px rgba(40,30,10,.07);
   }
 
   /* ── Dark Theme ──────────────── */
   [data-theme="dark"] {
-    --bg: #0f0f13; --surface: #1a1a22; --border: #2e2e38;
-    --text: #e4e4e8; --muted: #8e919a; --accent: #818cf8;
-    --accent-light: rgba(99,102,241,.12); --success: #4ade80; --warn: #fbbf24;
-    --danger: #f87171; --info: #60a5fa;
-    --sidebar-bg: #111118; --input-bg: #26262e; --input-text: #e4e4e8;
+    --bg: #131313; --surface: #1D1D1D; --border: #2D2D2D;
+    --text: #EDEDED; --muted: #8E8E8E; --accent: #D4AF5F; --on-accent: #131313;
+    --accent-light: rgba(212,175,95,.13); --accent-ink: #E8CD91; --accent-hover: #E0C17E;
+    --success: #6FCF97; --warn: #F0A868;
+    --danger: #E5695F; --info: #D4AF5F;
+    --sidebar-bg: #0F0F0F; --input-bg: #181818; --input-text: #EDEDED;
+    --chip-bg: rgba(142,142,142,.15); --chip-text: #CFCFCF; --sw-off: #3A3A3A;
     --note-bg: rgba(60,50,10,.3); --note-border: rgba(180,140,40,.3); --note-text: #d4a050;
-    --shadow: 0 4px 24px rgba(0,0,0,.4);
+    --shadow: 0 2px 8px rgba(0,0,0,.45), 0 14px 40px rgba(0,0,0,.30);
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { color-scheme: light; } [data-theme="dark"] { color-scheme: dark; }
+  input[type="checkbox"], input[type="radio"], progress { accent-color: var(--accent); }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
   a { color: var(--accent); text-decoration: none; }
 
@@ -51,12 +62,13 @@
   .app { display: flex; min-height: 100vh; }
   .sidebar { width: 240px; background: var(--sidebar-bg); color: #fff; padding: 20px 0; display: flex; flex-direction: column; position: fixed; top: 0; left: 0; bottom: 0; z-index: 50; }
   .sidebar .logo { padding: 0 20px 24px; font-size: 18px; font-weight: 700; letter-spacing: -.3px; border-bottom: 1px solid rgba(255,255,255,.1); margin-bottom: 12px; }
-  .sidebar .logo span { color: #a5b4fc; }
-  .sidebar nav a { display: flex; align-items: center; gap: 10px; padding: 10px 20px; color: #c7d2fe; font-size: 14px; transition: .15s; }
-  .sidebar nav a:hover, .sidebar nav a.active { background: rgba(255,255,255,.1); color: #fff; }
+  .sidebar .logo span { color: #D4AF5F; }
+  .sidebar nav a { display: flex; align-items: center; gap: 10px; padding: 10px 20px; color: #CFCFCF; font-size: 14px; transition: .15s; }
+  .sidebar nav a:hover { background: rgba(255,255,255,.07); color: #fff; }
+  .sidebar nav a.active { background: rgba(212,175,95,.16); color: #fff; box-shadow: inset 3px 0 0 #D4AF5F; }
   .sidebar nav a .badge { background: var(--danger); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 10px; margin-left: auto; }
   .sidebar .spacer { flex: 1; }
-  .sidebar .user-info { padding: 16px 20px; border-top: 1px solid rgba(255,255,255,.1); font-size: 13px; color: #a5b4fc; }
+  .sidebar .user-info { padding: 16px 20px; border-top: 1px solid rgba(255,255,255,.1); font-size: 13px; color: #B6B6B6; }
   .sidebar .user-info strong { color: #fff; display: block; }
 
   .main { margin-left: 240px; flex: 1; padding: 24px 32px; max-width: 1200px; }
@@ -67,8 +79,8 @@
 
   /* ── Common ─────────────────────── */
   .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: none; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; transition: .15s; }
-  .btn-primary { background: var(--accent); color: #fff; }
-  .btn-primary:hover { background: #4f46e5; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover { background: var(--accent-hover); }
   .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); }
   .btn-ghost:hover { background: var(--bg); color: var(--text); }
   .btn-danger { background: var(--danger); color: #fff; }
@@ -84,14 +96,14 @@
   textarea { resize: vertical; min-height: 100px; width: 100%; }
 
   .status-badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; }
-  .status-open { background: #fef3c7; color: #92400e; }
-  .status-in_progress { background: #dbeafe; color: #1e40af; }
-  .status-resolved { background: #dcfce7; color: #166534; }
-  .status-closed { background: #f1f5f9; color: #475569; }
-  [data-theme="dark"] .status-open { background: rgba(245,158,11,.15); color: #fbbf24; }
-  [data-theme="dark"] .status-in_progress { background: rgba(59,130,246,.15); color: #60a5fa; }
-  [data-theme="dark"] .status-resolved { background: rgba(34,197,94,.15); color: #4ade80; }
-  [data-theme="dark"] .status-closed { background: rgba(100,116,139,.15); color: #94a3b8; }
+  .status-open { background: #fff2e8; color: #8a3500; }
+  .status-in_progress { background: var(--accent-light); color: var(--accent-ink); }
+  .status-resolved { background: #e3f1e8; color: #1f5c39; }
+  .status-closed { background: var(--chip-bg); color: var(--chip-text); }
+  [data-theme="dark"] .status-open { background: rgba(240,168,104,.15); color: #F0A868; }
+  [data-theme="dark"] .status-in_progress { background: var(--accent-light); color: var(--accent-ink); }
+  [data-theme="dark"] .status-resolved { background: rgba(111,207,151,.14); color: #6FCF97; }
+  [data-theme="dark"] .status-closed { background: var(--chip-bg); color: var(--chip-text); }
 
   .priority-badge { font-size: 11px; font-weight: 600; }
   .priority-low { color: var(--muted); }
@@ -114,9 +126,9 @@
 
   .type-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
   .type-bug { background: #fee2e2; color: #991b1b; }
-  .type-message { background: #e0e7ff; color: #3730a3; }
+  .type-message { background: var(--chip-bg); color: var(--chip-text); }
   [data-theme="dark"] .type-bug { background: rgba(239,68,68,.15); color: #f87171; }
-  [data-theme="dark"] .type-message { background: rgba(99,102,241,.15); color: #a5b4fc; }
+  [data-theme="dark"] .type-message { background: var(--chip-bg); color: var(--chip-text); }
 
   .app-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .empty-state { text-align: center; padding: 60px 20px; color: var(--muted); }
@@ -171,7 +183,7 @@
   .message-thread { margin-bottom: 24px; }
   .msg-bubble { padding: 16px; border-radius: var(--radius); margin-bottom: 12px; }
   .msg-bubble.user { background: var(--bg); border: 1px solid var(--border); }
-  .msg-bubble.admin { background: var(--accent-light); border: 1px solid rgba(99,102,241,.25); }
+  .msg-bubble.admin { background: var(--accent-light); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
   .msg-bubble .msg-header { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; }
   .msg-bubble .msg-header .sender { font-weight: 600; }
   .msg-bubble .msg-header .sender.admin-sender { color: var(--accent); }
@@ -199,16 +211,27 @@
   .kora-lightbox { display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.85); padding: 24px; cursor: zoom-out; align-items: center; justify-content: center; }
   .kora-lightbox.open { display: flex; }
   .kora-lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
-  .fwd-badge { font-size: 12px; font-weight: 700; color: #4338ca; background: #eef2ff; border-radius: 6px; padding: 4px 10px; }
+  .fwd-badge { font-size: 12px; font-weight: 700; color: var(--accent-ink); background: var(--accent-light); border-radius: 6px; padding: 4px 10px; }
   .esc-badge { display: inline-block; background: #fdf2f8; color: #9d174d; border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-  .esc-panel { border-left: 3px solid #db2777; background: #fdf2f8; color: #1f2937; border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; }
+  .esc-panel { border-left: 3px solid #db2777; background: #fdf2f8; color: #1E1D1A; border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; }
+  /* Small labels: the business a ticket came from (gold tint) and plain ones. */
+  .chip-biz, .chip-neutral { display:inline-block; border-radius:6px; padding:2px 8px; font-size:11px; font-weight:700; white-space:nowrap; }
+  .chip-biz { background: var(--accent-light); color: var(--accent-ink); }
+  .chip-neutral { background: var(--chip-bg); color: var(--chip-text); }
+  /* Light / Dark / System, in the menu. */
+  .theme-pick { display:flex; margin: 8px 20px 4px; border:1px solid rgba(255,255,255,.14); border-radius:8px; overflow:hidden; }
+  .theme-pick button { flex:1; padding:6px 4px; background:transparent; color:#CFCFCF; border:none; font:inherit; font-size:12px; cursor:pointer; }
+  .theme-pick button + button { border-left:1px solid rgba(255,255,255,.14); }
+  .theme-pick button:hover { color:#fff; }
+  .theme-pick button[aria-pressed="true"] { background:#D4AF5F; color:#131313; font-weight:700; }
+  .theme-pick button:focus-visible { outline:2px solid #D4AF5F; outline-offset:-2px; }
   .sw { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; }
   .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
-  .sw span { position: absolute; inset: 0; background: #cbd5e1; border-radius: 22px; transition: background .15s; cursor: pointer; }
+  .sw span { position: absolute; inset: 0; background: var(--sw-off); border-radius: 22px; transition: background .15s; cursor: pointer; }
   .sw span::before { content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform .15s; }
-  .sw input:checked + span { background: var(--accent, #6366f1); }
+  .sw input:checked + span { background: var(--accent, #8A671C); }
   .sw input:checked + span::before { transform: translateX(16px); }
-  .sw input:focus-visible + span { outline: 2px solid var(--accent, #6366f1); outline-offset: 2px; }
+  .sw input:focus-visible + span { outline: 2px solid var(--accent, #8A671C); outline-offset: 2px; }
   .pref-off { opacity: .45; pointer-events: none; }
   .note-bubble { background: var(--note-bg); border: 1px solid var(--note-border); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 8px; font-size: 13px; }
   .note-bubble .note-header { font-size: 12px; color: var(--note-text); margin-bottom: 4px; }
@@ -218,7 +241,7 @@
   .reply-box .tab { padding: 8px 16px; font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid var(--border); background: var(--bg); color: var(--muted); }
   .reply-box .tab:first-child { border-radius: 8px 0 0 8px; }
   .reply-box .tab:last-child { border-radius: 0 8px 8px 0; }
-  .reply-box .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .reply-box .tab.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .reply-box .actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
   .reply-mode-hint { font-size: 12px; margin: -6px 0 10px; }
   .reply-mode-hint.mode-reply { color: var(--success); }
@@ -226,7 +249,7 @@
   .reply-shot-preview { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 10px; }
   .reply-shot-thumb { position: relative; }
   .reply-shot-thumb img { display: block; max-width: 140px; max-height: 100px; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; }
-  .reply-shot-thumb .reply-shot-remove { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 50%; border: none; background: #111827; color: #fff; font-size: 13px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .reply-shot-thumb .reply-shot-remove { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 50%; border: none; background: #1E1D1A; color: #fff; font-size: 13px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 
   .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 16px; cursor: pointer; }
   .back-link:hover { color: var(--text); }
@@ -405,16 +428,15 @@
         <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M3 13l1.5-1.5M11.5 4.5L13 3"/></svg>
         Settings
       </a>
-      <a href="#" onclick="toggleTheme();return false;" id="themeToggle">
-        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="4"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3.5 3.5l.7.7M11.8 11.8l.7.7M3.5 12.5l.7-.7M11.8 4.2l.7-.7"/></svg>
-        <span id="themeLabel">Dark Mode</span>
-      </a>
+      <div class="theme-pick" role="group" aria-label="Theme">
+        <button type="button" data-themepick="light" aria-pressed="false">Light</button><button type="button" data-themepick="dark" aria-pressed="false">Dark</button><button type="button" data-themepick="system" aria-pressed="false" title="Follows this device's setting">System</button>
+      </div>
     </nav>
     <div class="spacer"></div>
     <div class="user-info">
       <strong id="adminName">Admin</strong>
       <span id="adminEmail">admin@example.com</span>
-      <a href="#" style="color:#a5b4fc;display:block;margin-top:8px;font-size:12px;" onclick="doLogout()">Sign out</a>
+      <a href="#" style="color:#D4AF5F;display:block;margin-top:8px;font-size:12px;" onclick="doLogout()">Sign out</a>
     </div>
   </aside>
 
@@ -738,7 +760,7 @@
           </div>
           <div>
             <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Color</label>
-            <input id="newAppColor" type="color" value="#6366f1" style="padding:2px;height:38px;width:50px;">
+            <input id="newAppColor" type="color" value="#8A671C" style="padding:2px;height:38px;width:50px;">
           </div>
           <button class="btn btn-primary" onclick="addApp()">Add App</button>
         </div>
@@ -1128,15 +1150,15 @@ function renderTicketList(containerId, tickets) {
   }
   el.innerHTML = tickets.map(t => `
     <div class="ticket-row" onclick="openTicket('${t.id}')">
-      <span class="app-dot" style="background:${t.app_color || '#6366f1'}" title="${t.app_name || ''}"></span>
+      <span class="app-dot" style="background:${t.app_color || '#8E8E8E'}" title="${t.app_name || ''}"></span>
       <span class="type-badge type-${t.type}">${t.type}</span>
-      ${(t.spawn_name || t.spawn) ? `<span style="display:inline-block;background:#eef2ff;color:#4338ca;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">🏢 ${esc(t.spawn_name || t.spawn)}</span>` : ''}
+      ${(t.spawn_name || t.spawn) ? `<span class="chip-biz">🏢 ${esc(t.spawn_name || t.spawn)}</span>` : ''}
       ${t.escalated_at ? `<span class="esc-badge" title="${esc(t.escalated_by || 'Their staff')} sent this up from the studio">⬆ From ${esc(t.spawn_name || t.spawn || 'studio')} staff</span>`
         : t.stale_at ? `<span title="Sent to the studio and nobody there has replied" style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">⏳ No reply</span>`
         : (t.destination === 'studio' && !t.forwarded_at)
           ? `<span title="They sent this straight to their studio — you did not pass it down" style="display:inline-block;background:#ecfdf5;color:#065f46;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">→ Theirs</span>`
         : t.forwarded_at
-          ? `<span title="You passed this down to the studio" style="display:inline-block;background:#f1f5f9;color:#475569;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">↓ Passed down</span>`
+          ? `<span title="You passed this down to the studio" class="chip-neutral">↓ Passed down</span>`
         : ''}
       <div class="subject">
         ${esc(t.subject || '(no subject)')}
@@ -1251,9 +1273,9 @@ async function openTicket(id) {
       <div>
         <h2>${esc(t.subject || '(no subject)')}</h2>
         <div class="meta-row">
-          <span class="app-dot" style="background:${t.app_color || '#6366f1'}"></span>
+          <span class="app-dot" style="background:${t.app_color || '#8E8E8E'}"></span>
           <span>${esc(t.app_name || 'Unknown App')}</span>
-          ${(t.spawn_name || t.spawn) ? `<span>&middot;</span><span style="background:#eef2ff;color:#4338ca;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700;">🏢 ${esc(t.spawn_name || t.spawn)}</span>` : ''}
+          ${(t.spawn_name || t.spawn) ? `<span>&middot;</span><span class="chip-biz" style="font-size:12px;">🏢 ${esc(t.spawn_name || t.spawn)}</span>` : ''}
           <span>&middot;</span>
           <span class="type-badge type-${t.type}">${t.type}</span>
           <span>&middot;</span>
@@ -1283,7 +1305,7 @@ async function openTicket(id) {
       </div>
     </div>
 
-    ${t.escalated_at ? `<div class="esc-panel"><b>⬆ From ${esc(t.spawn_name || t.spawn || 'studio')} staff</b>${t.escalated_by ? ' · sent up by ' + esc(t.escalated_by) : ''} · ${esc(new Date(t.escalated_at).toLocaleString())}${t.escalate_note ? '<div style="white-space:pre-wrap;margin-top:4px;">' + esc(t.escalate_note) + '</div>' : ''}<div style="color:#6b7280;font-size:12.5px;margin-top:4px;">Your reply goes back to them in their app. The conversation they had so far is in the thread below.</div></div>` : ''}
+    ${t.escalated_at ? `<div class="esc-panel"><b>⬆ From ${esc(t.spawn_name || t.spawn || 'studio')} staff</b>${t.escalated_by ? ' · sent up by ' + esc(t.escalated_by) : ''} · ${esc(new Date(t.escalated_at).toLocaleString())}${t.escalate_note ? '<div style="white-space:pre-wrap;margin-top:4px;">' + esc(t.escalate_note) + '</div>' : ''}<div style="color:#736E64;font-size:12.5px;margin-top:4px;">Your reply goes back to them in their app. The conversation they had so far is in the thread below.</div></div>` : ''}
     ${koraContextPanel(t)}
 
     <div class="message-thread">
@@ -1520,7 +1542,7 @@ async function loadKoraHealth() {
     if (!a.ok) {
       return `
         <div class="ticket-row">
-          <span class="app-dot" style="background:${a.color || '#6366f1'}"></span>
+          <span class="app-dot" style="background:${a.color || '#8E8E8E'}"></span>
           <div class="subject">${esc(a.name)}<span class="preview" style="color:var(--danger);">${esc(a.error || 'Unreachable')}</span></div>
         </div>`;
     }
@@ -1530,7 +1552,7 @@ async function loadKoraHealth() {
     const pill = (on, color, text) => `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-weight:700;font-size:12.5px;${on ? `background:${color};color:#fff;` : 'background:var(--accent-light);color:var(--muted);'}">${text}</span>`;
     const header = `
       <div class="ticket-row" style="cursor:default;${(stale.length || a.badCount7d) ? 'border-left:4px solid var(--warn);' : ''}">
-        <span class="app-dot" style="background:${a.color || '#6366f1'}"></span>
+        <span class="app-dot" style="background:${a.color || '#8E8E8E'}"></span>
         <div class="subject">${esc(a.name)}${(stale.length || a.badCount7d) ? '' : ' <span style="color:var(--success);font-weight:600;">✓ all good</span>'}</div>
         <div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;">
           ${pill(a.badCount7d > 0, 'var(--danger)', '👎 ' + a.badCount7d + ' thumbs-down this week')}
@@ -2265,8 +2287,8 @@ function renderRequestList(requests) {
   }
   el.innerHTML = requests.map(req => `
     <div class="ticket-row" onclick="openRequest('${req.id}')">
-      <span class="app-dot" style="background:${req.app_color || '#6366f1'}" title="${esc(req.app_name || '')}"></span>
-      ${(req.spawn_name || req.spawn) ? `<span style="display:inline-block;background:#eef2ff;color:#4338ca;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">🏢 ${esc(req.spawn_name || req.spawn)}</span>` : ''}
+      <span class="app-dot" style="background:${req.app_color || '#8E8E8E'}" title="${esc(req.app_name || '')}"></span>
+      ${(req.spawn_name || req.spawn) ? `<span class="chip-biz">🏢 ${esc(req.spawn_name || req.spawn)}</span>` : ''}
       <div class="subject">
         ${esc(req.title)}
         <span class="preview">${esc((req.description || '').substring(0, 60))}</span>
@@ -2656,7 +2678,7 @@ function renderDevTracker() {
 
 function renderDevTrackerCard(item) {
   const fromSpawn = (item.spawn_name || item.spawn)
-    ? `<span style="display:inline-block;background:#eef2ff;color:#4338ca;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;margin-right:6px;">🏢 ${esc(item.spawn_name || item.spawn)}</span>`
+    ? `<span class="chip-biz" style="margin-right:6px;">🏢 ${esc(item.spawn_name || item.spawn)}</span>`
     : '';
   return `
     <div class="card" style="margin-bottom:10px;">
@@ -2904,7 +2926,7 @@ function renderChangelogList_(){
     return `
     <div class="ticket-row" onclick="editChangelogEntry_('${e.id}')">
       <span class="type-badge" style="background:${statusColor};color:#fff;">${status}</span>
-      ${e.audience === 'admin' ? '<span style="background:#6b7280;color:#fff;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;">🔧 Admin</span>' : ''}
+      ${e.audience === 'admin' ? '<span class="chip-neutral">🔧 Admin</span>' : ''}
       <div class="subject">
         ${esc(e.title)}
         <span class="preview">${esc((e.body||[]).join(' · ').slice(0,80))}</span>
@@ -3018,29 +3040,36 @@ function timeAgo(date) {
 
 // ── Init ───────────────────────────────────────────────────────────
 // ── Theme ──────────────────────────────────────────────────────────
+// Light, Dark or System (follows the device), saved on this device. Inside
+// the Kronara dashboard it takes the dashboard's theme instead: ?theme= when
+// the frame loads, then a "kronara-theme" message whenever it changes.
+const THEME_MQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+let EMBED_THEME = new URLSearchParams(location.search).get('theme') === 'light' ? 'light' : 'dark';
+function themeChoice() { try { const c = localStorage.getItem('theme'); return c === 'light' || c === 'dark' ? c : 'system'; } catch (e) { return 'system'; } }
+function shownTheme() {
+  if (EMBED) return EMBED_THEME;
+  const c = themeChoice();
+  return c === 'system' ? (THEME_MQ && THEME_MQ.matches ? 'dark' : 'light') : c;
+}
+function applyTheme() {
+  const t = shownTheme();
+  if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+  else document.documentElement.removeAttribute('data-theme');
+  document.querySelectorAll('[data-themepick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themepick === themeChoice())));
+}
+function setTheme(choice) {
+  try { localStorage.setItem('theme', choice); } catch (e) {}
+  applyTheme();
+}
 function initTheme() {
-  // Inside the Kronara dashboard, match its dark look.
-  if (EMBED) { applyTheme('dark'); return; }
-  const saved = localStorage.getItem('theme');
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const theme = saved || (prefersDark ? 'dark' : 'light');
-  applyTheme(theme);
-}
-
-function applyTheme(theme) {
-  if (theme === 'dark') {
-    document.documentElement.setAttribute('data-theme', 'dark');
-  } else {
-    document.documentElement.removeAttribute('data-theme');
-  }
-  localStorage.setItem('theme', theme);
-  var label = document.getElementById('themeLabel');
-  if (label) label.textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
-}
-
-function toggleTheme() {
-  const current = localStorage.getItem('theme') || 'light';
-  applyTheme(current === 'dark' ? 'light' : 'dark');
+  document.querySelectorAll('[data-themepick]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themepick)));
+  if (THEME_MQ && THEME_MQ.addEventListener) THEME_MQ.addEventListener('change', () => { if (!EMBED && themeChoice() === 'system') applyTheme(); });
+  window.addEventListener('message', (ev) => {
+    if (!EMBED || ev.origin !== location.origin || !ev.data || ev.data.kind !== 'kronara-theme') return;
+    EMBED_THEME = ev.data.theme === 'light' ? 'light' : 'dark';
+    applyTheme();
+  });
+  applyTheme();
 }
 
 initTheme();

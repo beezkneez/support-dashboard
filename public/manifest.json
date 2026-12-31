@@ -4,8 +4,8 @@
   "description": "Centralized support ticket dashboard",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#1e1b4b",
-  "theme_color": "#1e1b4b",
+  "background_color": "#16130F",
+  "theme_color": "#16130F",
   "orientation": "any",
   "icons": [
     {
