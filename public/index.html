@@ -233,6 +233,10 @@
   .sw input:checked + span::before { transform: translateX(16px); }
   .sw input:focus-visible + span { outline: 2px solid var(--accent, #8A671C); outline-offset: 2px; }
   .pref-off { opacity: .45; pointer-events: none; }
+  .pref-row { display: flex; align-items: flex-start; gap: 12px; padding: 4px 12px; margin-bottom: 10px; font-size: 13.5px; }
+  .pref-row > label:last-child { cursor: pointer; }
+  .pref-row .sw { margin-top: 1px; }
+  .pref-hint { color: var(--muted); font-size: 12.5px; }
   .note-bubble { background: var(--note-bg); border: 1px solid var(--note-border); padding: 12px 16px; border-radius: var(--radius); margin-bottom: 8px; font-size: 13px; }
   .note-bubble .note-header { font-size: 12px; color: var(--note-text); margin-bottom: 4px; }
 
@@ -3138,21 +3142,24 @@ async function loadPushSettings() {
   if (!r.ok) { devEl.innerHTML = '<p style="font-size:13px;color:var(--muted);">Could not load notification settings.</p>'; return; }
 
   const p = r.prefs || {};
-  const row = (key, label, hint) => `
-    <label style="display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;font-size:13.5px;cursor:pointer;">
-      <input type="checkbox" ${p[key] !== false ? 'checked' : ''} onchange="savePushPref('${key}', this.checked)" style="margin-top:2px;">
-      <span><b>${label}</b><br><span style="color:var(--muted);font-size:12.5px;">${hint}</span></span>
-    </label>`;
+  // Every row is a switch, like "All inbox alerts off" (Jud 2026-12-31: no
+  // bare tick boxes). def = what an unset preference means (on, or off for
+  // the opt-in ones).
+  const swRow = (key, label, hint, def) => {
+    const on = def ? p[key] !== false : p[key] === true;
+    return `
+    <div class="pref-row">
+      <label class="sw"><input type="checkbox" role="switch" id="pref_${key}" ${on ? 'checked' : ''} onchange="savePushPref('${key}', this.checked)" aria-describedby="pref_${key}_hint"><span></span></label>
+      <label for="pref_${key}"><b>${label}</b><br><span id="pref_${key}_hint" class="pref-hint">${hint}</span></label>
+    </div>`;
+  };
+  const row = (key, label, hint) => swRow(key, label, hint, true);
 
   // "All inbox alerts off" (Jud 2026-12-29): silences every Inbox alert
   // below and leaves "passed to me" on. The rows it covers grey out.
   const inboxOff = p.push_inbox_off === true;
   const inboxRow = (key, label, hint) => `<div class="inbox-pref ${inboxOff ? 'pref-off' : ''}">${row(key, label, hint)}</div>`;
-  const optRow = (key, label, hint) => `
-    <label style="display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;font-size:13.5px;cursor:pointer;">
-      <input type="checkbox" ${p[key] === true ? 'checked' : ''} onchange="savePushPref('${key}', this.checked)" style="margin-top:2px;">
-      <span><b>${label}</b><br><span style="color:var(--muted);font-size:12.5px;">${hint}</span></span>
-    </label>`;
+  const optRow = (key, label, hint) => swRow(key, label, hint, false);
   prefsEl.innerHTML =
     `<div style="display:flex;align-items:flex-start;gap:12px;padding:10px 12px;margin-bottom:14px;border:1px solid var(--border);border-radius:10px;">
       <label class="sw"><input type="checkbox" role="switch" id="inboxOffSw" ${inboxOff ? 'checked' : ''} onchange="saveInboxOff_(this.checked)" aria-describedby="inboxOffHint"><span></span></label>

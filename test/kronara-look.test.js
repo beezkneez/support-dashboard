@@ -31,6 +31,15 @@ ok(['light', 'dark', 'system'].every((t) => html.includes('data-themepick="' + t
 ok(/ev\.data\.kind !== 'kronara-theme'/.test(html) && /ev\.origin !== location\.origin/.test(html), 'inside the dashboard it follows the dashboard theme (same-origin messages only)');
 ok(/get\('theme'\) === 'light'/.test(html), 'the dashboard passes its theme when the frame loads');
 
+// My phone alerts: every row is a switch like "All inbox alerts off", no bare tick boxes.
+{
+  const start = html.indexOf('const swRow = '), end = html.indexOf('devEl.innerHTML', start);
+  const alerts = html.slice(start, end);
+  ok(start > 0 && /<label class="sw"><input type="checkbox" role="switch" id="pref_\$\{key\}"/.test(alerts), 'alert rows are switches');
+  ok((alerts.match(/type="checkbox"/g) || []).length === (alerts.match(/role="switch"/g) || []).length, 'every tick box on the page is a switch');
+  ok(/onchange="savePushPref\('\$\{key\}', this\.checked\)"/.test(alerts), 'same save as before');
+  ok(/const row = \(key, label, hint\) => swRow\(key, label, hint, true\)/.test(alerts) && /const optRow = \(key, label, hint\) => swRow\(key, label, hint, false\)/.test(alerts), 'unset = on for normal rows, off for opt-in rows');
+}
 // Contrast: text and buttons in both themes.
 const L = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
 const cr = (a, b) => { const x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
