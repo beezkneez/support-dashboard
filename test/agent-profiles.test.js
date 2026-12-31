@@ -18,7 +18,9 @@ const rows = ap.cleanAgents([
   { email: 'not an email', name: 'x' },
 ]);
 ok(rows.length === 3 && rows[0].email === 'rob@k.co' && rows[0].name === 'Robin', 'cleaned: lower-case emails, each once, trimmed names');
-ok(rows.every((r) => Object.keys(r).sort().join() === 'email,name,photo,title'), 'only name, title and photo are kept: never a phone or status');
+ok(rows.every((r) => Object.keys(r).sort().join() === 'email,kicket_name,kicket_photo,name,photo,support_name,title'), 'only names, title and photos are kept: never a phone or status');
+const sn = ap.cleanAgents([{ email: 'jud@k.co', supportName: '  Jud  ', kicketName: 'Jud at Kicket', kicketPhoto: 'javascript:x' }])[0];
+ok(sn.support_name === 'Jud' && sn.kicket_name === 'Jud at Kicket' && sn.kicket_photo === '', 'support names kept, a bad Kicket photo dropped');
 ok(rows[0].photo === PNG && rows[1].photo === 'https://kronara.app/assets/team/a.jpg' && rows[2].photo === '', 'uploads, website photos, or none');
 ok(ap.cleanPhoto('data:image/svg+xml;base64,PHN2Zz4=') === '', 'never SVG');
 ok(ap.cleanPhoto('javascript:alert(1)') === '' && ap.cleanPhoto('http://kronara.app/a.jpg') === '', 'https only');

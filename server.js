@@ -1974,11 +1974,17 @@ async function adminReply(req, res) {
   }
 }
 
-// The name people see on a reply: the support person's own "name in chats"
-// (set on the Live chat page, 2026-12-16), or their account name.
+// The name people see on a reply: the name set on the dashboard's My profile
+// for Kronara support (2026-12-31), else their own "name in chats" (set on the
+// Live chat page, 2026-12-16), else their profile or account name.
+async function dashSupportName(email) {
+  const r = (await pool.query(`SELECT support_name, name FROM agent_profiles WHERE LOWER(email)=LOWER($1)`, [email || '']).catch(() => ({ rows: [] }))).rows[0];
+  return { support: (r && String(r.support_name || '').trim()) || '', profile: (r && String(r.name || '').trim()) || '' };
+}
 async function chatNameOf(admin) {
   const r = (await pool.query(`SELECT chat_name, name, email FROM admin_users WHERE id=$1`, [admin.id]).catch(() => ({ rows: [] }))).rows[0];
-  return (r && String(r.chat_name || '').trim()) || admin.name || (r && r.name) || admin.email || 'Support';
+  const dn = await dashSupportName((r && r.email) || admin.email);
+  return dn.support || (r && String(r.chat_name || '').trim()) || dn.profile || admin.name || (r && r.name) || admin.email || 'Support';
 }
 
 // One reply from a support person: stored here, and sent back into the app it
@@ -2137,9 +2143,10 @@ app.get('/api/livechat', requireAdmin, async (req, res) => {
          JOIN admin_users a ON a.id = p.admin_id WHERE p.status <> 'offline'`)).rows
       .filter(r => now - new Date(r.last_seen).getTime() <= liveChat.PRESENCE_SEC * 1000)
       .map(r => ({ name: r.name || r.email, status: r.status, me: r.id === req.admin.id }));
-    const mine = (await pool.query(`SELECT chat_name, name FROM admin_users WHERE id=$1`, [req.admin.id])).rows[0] || {};
+    const mine = (await pool.query(`SELECT chat_name, name, email FROM admin_users WHERE id=$1`, [req.admin.id])).rows[0] || {};
+    const dn = await dashSupportName(mine.email || req.admin.email);
     res.json({ ok: true, status: (me && me.status) || 'offline', chats, team,
-      chatName: mine.chat_name || '', accountName: mine.name || req.admin.name || '' });
+      chatName: mine.chat_name || '', accountName: dn.profile || mine.name || req.admin.name || '', dashName: dn.support });
   } catch (e) {
     console.error('[livechat]', e.message);
     res.json({ ok: false, reason: 'Server error' });

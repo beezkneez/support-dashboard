@@ -502,7 +502,7 @@
     <div id="pageKicket" class="hidden">
       <h1 class="page-title">Kicket support</h1>
       <div class="card">
-        <p class="lc-note" style="margin-bottom:12px;">Organizers on Kicket write from <b>Help &amp; chat</b> in their dashboard. This is Kicket's own inbox and live chat, kept apart from Kronara support. While you're Online here, organizers see a green dot and your first name.</p>
+        <p class="lc-note" style="margin-bottom:12px;">Organizers on Kicket write from <b>Help &amp; chat</b> in their dashboard, and anyone on kicket.app can start a chat (we ask their name, email and phone first). This is Kicket's own inbox and live chat, kept apart from Kronara support. While you're Online here, they see a green dot with your first name and photo. Change your Kicket name and photo on the Kronara dashboard: My profile → Support chats.</p>
         <div class="lc-status" id="kkStatus">
           <button class="lc-pill" data-s="online" onclick="kkSetStatus_('online')"><span class="dot" style="background:var(--success)"></span>Online</button>
           <button class="lc-pill" data-s="away" onclick="kkSetStatus_('away')"><span class="dot" style="background:var(--warn)"></span>Away</button>
@@ -517,7 +517,7 @@
           <button class="lc-pill" data-t="open" onclick="kkTab_('open')">Open <span id="kkCountOpen"></span></button>
           <button class="lc-pill" data-t="closed" onclick="kkTab_('closed')">Closed</button>
         </div>
-        <input type="text" id="kkSearch" placeholder="Search name, email or subject" oninput="kkSearch_()" style="flex:1;min-width:180px;max-width:320px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--input-bg);color:var(--input-text);">
+        <input type="text" id="kkSearch" placeholder="Search name, business, email or phone" oninput="kkSearch_()" style="flex:1;min-width:180px;max-width:320px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--input-bg);color:var(--input-text);">
       </div>
       <div class="lc-wrap">
         <div class="card lc-list" style="padding:0;overflow:hidden;" id="kkList"></div>
@@ -1961,8 +1961,11 @@ async function loadLiveChats_() {
   paintLiveStatus_();
   const ni = document.getElementById('lcNameInput');
   if (ni && !LC.nameLoaded) {
-    LC.nameLoaded = true; ni.value = r.chatName || ''; ni.placeholder = r.accountName || 'Your name';
-    document.getElementById('lcNameMsg').textContent = 'Staff see "' + (r.chatName || r.accountName || 'Support') + '" on your replies.';
+    LC.nameLoaded = true; ni.value = r.dashName || r.chatName || ''; ni.placeholder = r.accountName || 'Your name';
+    ni.disabled = !!r.dashName;
+    document.getElementById('lcNameMsg').textContent = r.dashName
+      ? 'Staff see "' + r.dashName + '" on your replies. Change it on the Kronara dashboard: My profile → Support chats.'
+      : 'Staff see "' + (r.chatName || r.accountName || 'Support') + '" on your replies.';
   }
   const others = (r.team || []).filter(t => !t.me);
   document.getElementById('lcTeam').textContent = others.length
@@ -2319,7 +2322,8 @@ async function kkLoad_() {
   document.getElementById('kkCountLive').textContent = c.live ? '(' + c.live + ')' : '';
   document.getElementById('kkCountOpen').textContent = c.open ? '(' + c.open + ')' : '';
   const others = (r.team || []).filter(t => !t.me);
-  document.getElementById('kkTeam').textContent = others.length ? 'Also on Kicket: ' + others.map(t => t.name + (t.status === 'away' ? ' (away)' : '')).join(', ') : '';
+  document.getElementById('kkTeam').textContent = (r.myName ? 'You show as "' + r.myName + '". ' : '') +
+    (others.length ? 'Also on Kicket: ' + others.map(t => t.name + (t.status === 'away' ? ' (away)' : '')).join(', ') : '');
   const list = document.getElementById('kkList');
   if (!KK.list.length) {
     list.innerHTML = '<p class="lc-note" style="padding:16px;">' + ({ live: 'Nobody is chatting right now.', open: 'No open conversations.', closed: 'Nothing closed yet.' }[KK.tab]) + '</p>';
@@ -2329,15 +2333,49 @@ async function kkLoad_() {
     const last = (x.last_from === 'agent' ? (x.last_name || 'Support') + ': ' : '') + (x.last_body || x.subject || '');
     return '<div class="lc-row' + (x.id === KK.open ? ' sel' : '') + '" data-id="' + esc(x.id) + '" onclick="kkOpen_(this.dataset.id)">' +
       '<div class="who"><span>' + esc(x.name || x.email) + '</span><span class="where">' + timeAgo(x.last_at || x.updated_at) + '</span></div>' +
-      '<div class="where">' + esc(x.email) + (x.last_from === 'user' && x.status !== 'closed' ? ' · <span class="waiting">waiting for you</span>' : '') + '</div>' +
+      '<div class="where">' + (x.kind === 'visitor' ? '<span class="chip-biz">🌐 Website</span> ' : x.business ? '<span class="chip-biz">🎟 ' + esc(x.business) + '</span> ' : '') +
+        esc(x.email) + (x.last_from === 'user' && x.status !== 'closed' ? ' · <span class="waiting">waiting for you</span>' : '') + '</div>' +
       '<div class="last">' + esc(String(last).replace(/\s+/g, ' ').slice(0, 140)) + '</div></div>';
   }).join('');
+}
+// Who you're talking with: an organizer's account and sales, or a website visitor's details.
+function kkWho_(c) {
+  const p = c.profile || {}, rows = [];
+  const link = (u, t) => '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t || u.replace(/^https:\/\//, '')) + '</a>';
+  const tel = (n) => '<a href="tel:' + esc(String(n).replace(/[^0-9+]/g, '')) + '">' + esc(n) + '</a>';
+  const row = (k, v) => { if (v) rows.push('<div style="display:flex;gap:10px;"><span class="lc-note" style="min-width:92px;">' + k + '</span><span>' + v + '</span></div>'); };
+  const day = (s) => { const d = new Date(s); return isNaN(d) ? esc(s) : d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }); };
+  if (c.kind === 'visitor') {
+    row('Type', 'Website visitor (not signed in)');
+    row('Email', '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>');
+    row('Phone', c.phone ? tel(c.phone) : '');
+    row('Was on', c.page ? link(c.page) : 'kicket.app');
+    row('Started', c.createdAt ? day(c.createdAt) : '');
+  } else {
+    row('Business', esc(p.business || ''));
+    row('Email', '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>');
+    row('Phone', p.phone ? tel(p.phone) : '');
+    row('Site', p.site ? link(p.site) : esc(c.host || ''));
+    row('Public page', p.page ? link(p.page) : '');
+    row('Website', p.website ? link(p.website) : '');
+    row('Instagram', p.instagram ? link('https://instagram.com/' + p.instagram, '@' + p.instagram) : '');
+    const ev = p.events != null ? p.events + ' event' + (p.events === 1 ? '' : 's') + (p.upcoming ? ' · ' + p.upcoming + ' coming up' : '') : '';
+    row('Events', esc(ev));
+    const sold = p.ticketsSold != null ? p.ticketsSold + ' ticket' + (p.ticketsSold === 1 ? '' : 's') + (p.grossCents ? ' · $' + (p.grossCents / 100).toLocaleString([], { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '') : '';
+    row('Sold', esc(sold));
+    if (p.nextEvents && p.nextEvents.length) row('Next', p.nextEvents.map(e => esc(e.title) + (e.when ? ' <span class="lc-note">' + esc(e.when) + (e.sold != null ? ' · ' + e.sold + ' sold' : '') + '</span>' : '')).join('<br>'));
+    row('Joined', p.joined ? day(p.joined) : '');
+    row('Last signed in', p.lastLogin ? timeAgo(p.lastLogin) : '');
+    if (!rows.length || rows.length === 1) row('', '<span class="lc-note">More about them shows after their next message.</span>');
+  }
+  return '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13.5px;display:grid;gap:4px;">' +
+    '<div style="font-weight:600;margin-bottom:2px;">' + (c.kind === 'visitor' ? '🌐 Who you\'re talking with' : '🎟 Who you\'re talking with') + '</div>' + rows.join('') + '</div>';
 }
 function kkBubble_(m) {
   if (m.sender_type === 'system') return '<div class="lc-note" style="text-align:center;margin:10px 0;">' + esc(m.body) + '</div>';
   const mine = m.sender_type === 'agent';
   return '<div class="msg-bubble ' + (mine ? 'admin' : 'user') + '"><div class="msg-header"><span class="sender' + (mine ? ' admin-sender' : '') + '">' +
-    (mine ? agentFace_(m.sender_email, m.sender_name, 22) : '') + esc(m.sender_name || (mine ? 'Support' : 'Organizer')) + '</span><span class="time">' +
+    (mine ? agentFace_(m.sender_email, m.sender_name, 22) : '') + esc(m.sender_name || (mine ? 'Support' : 'Them')) + '</span><span class="time">' +
     new Date(m.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '</span></div>' +
     '<div class="msg-body">' + esc(m.body) + '</div></div>';
 }
@@ -2348,17 +2386,19 @@ async function kkOpen_(id, keep) {
   const r = await api('GET', '/api/kicket/' + encodeURIComponent(id)).catch(() => null);
   const box = document.getElementById('kkChat');
   if (!r || !r.ok) { box.innerHTML = '<p class="lc-note">Couldn\'t open that conversation.</p>'; return; }
-  const c = r.chat, closed = c.status === 'closed';
-  const seen = c.seenAt ? 'Last on their Help page ' + timeAgo(c.seenAt) : 'Not seen on their Help page yet';
+  const c = r.chat, closed = c.status === 'closed', visitor = c.kind === 'visitor';
+  const where = visitor ? 'the chat on kicket.app' : 'their Help page';
+  const seen = c.seenAt ? 'Last in ' + where + ' ' + timeAgo(c.seenAt) : 'Not seen in ' + where + ' yet';
   box.innerHTML =
     '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:12px;">' +
       '<div><div style="font-weight:700;font-size:16px;">' + esc(c.name || c.email) + '</div>' +
-      '<div class="lc-note">' + esc(c.email) + ' · ' + esc(seen) + (c.earlier ? ' · ' + c.earlier + ' earlier conversation' + (c.earlier > 1 ? 's' : '') + ' below' : '') + '</div></div>' +
+      '<div class="lc-note">' + esc(seen) + (c.earlier ? ' · ' + c.earlier + ' earlier conversation' + (c.earlier > 1 ? 's' : '') + (visitor ? ' from this email' : ' below') : '') + '</div></div>' +
       '<div style="display:flex;gap:6px;flex-shrink:0;">' +
         (closed ? '<button class="btn btn-ghost btn-sm" onclick="kkAct_(\'reopen\')">Reopen</button>' : '<button class="btn btn-ghost btn-sm" onclick="kkAct_(\'close\')">Close</button>') +
       '</div></div>' +
+    kkWho_(c) +
     '<div class="lc-thread message-thread" id="kkThread"></div>' +
-    '<div class="lc-box"><textarea id="kkReply" placeholder="Type a reply. It shows in their Help &amp; chat, and by email if they don\'t see it in a few minutes."></textarea>' +
+    '<div class="lc-box"><textarea id="kkReply" placeholder="Type a reply. It shows in their chat, and by email if they don\'t see it in a few minutes."></textarea>' +
     '<button class="btn btn-primary" id="kkSend" onclick="kkSend_()">Send</button></div>' +
     '<div class="lc-note" style="margin-top:6px;">Enter adds a new line. Press Send to send.</div>' +
     '<div class="lc-note" id="kkMsg" style="margin-top:4px;"></div>';
