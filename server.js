@@ -59,6 +59,7 @@ let Resend;
 try { Resend = require('resend').Resend; } catch(e) {}
 
 const inboxAlerts = require('./lib/inboxAlerts');
+const closeEmail = require('./lib/closeEmail');
 
 function getResend() {
   if (!Resend || !process.env.RESEND_API_KEY) return null;
@@ -484,6 +485,8 @@ async function initDB() {
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMPTZ`).catch(()=>{});
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS escalated_by TEXT`).catch(()=>{});
     await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS escalate_note TEXT`).catch(()=>{});
+    // When the "copy of your conversation" email last went (lib/closeEmail.js, 2026-12-31).
+    await client.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS copy_sent_at TIMESTAMPTZ`).catch(()=>{});
     await client.query(`CREATE TABLE IF NOT EXISTS kora_health_state (
       app_id INTEGER PRIMARY KEY, stale_count INTEGER NOT NULL DEFAULT 0, bad_count INTEGER NOT NULL DEFAULT 0,
       stale_topics TEXT, checked_at TIMESTAMPTZ, last_stale_alert_at TIMESTAMPTZ)`).catch((e) => console.error('[kora health] state table:', e.message));
@@ -2617,6 +2620,7 @@ app.patch('/api/tickets/:id', requireAdmin, async (req, res) => {
     const params = [];
     let idx = 1;
 
+    const before = status ? (await pool.query(`SELECT status FROM tickets WHERE id=$1`, [id])).rows[0] : null;
     if (status) { sets.push(`status=$${idx++}`); params.push(status); }
     if (priority) { sets.push(`priority=$${idx++}`); params.push(priority); }
     sets.push(`updated_at=NOW()`);
@@ -2624,12 +2628,34 @@ app.patch('/api/tickets/:id', requireAdmin, async (req, res) => {
     params.push(id);
     await pool.query(`UPDATE tickets SET ${sets.join(',')} WHERE id=$${idx}`, params);
 
-    res.json({ ok: true });
+    // Resolved or closed: they get one email with the whole conversation.
+    const done = (v) => v === 'resolved' || v === 'closed';
+    let emailed = false;
+    if (before && done(status) && !done(before.status)) emailed = await sendTicketCopy(id).catch(e => { console.error('[ticket copy]', e.message); return false; });
+    res.json({ ok: true, emailed });
   } catch(e) {
     console.error('[update]', e);
     res.json({ ok: false, reason: 'Server error' });
   }
 });
+
+// "Here's a copy of your conversation" when a ticket is resolved or closed
+// (Jud, 2026-12-31). Only tickets that are ours (a studio's own customer is
+// the studio's to write to), only when support answered, to a real address.
+async function sendTicketCopy(id) {
+  const t = (await pool.query(`SELECT id, from_email, from_name, destination, forwarded_at, copy_sent_at FROM tickets WHERE id=$1`, [id])).rows[0];
+  if (!t || (t.destination && t.destination !== 'kronara') || t.forwarded_at) return false;
+  const msgs = (await pool.query(
+    `SELECT sender_type, sender_name, body, created_at FROM ticket_messages WHERE ticket_id=$1 ORDER BY created_at`, [id])).rows
+    .filter(m => m.sender_type === 'user' || m.sender_type === 'admin')
+    .map(m => ({ mine: m.sender_type === 'user', agent: m.sender_type === 'admin', who: m.sender_name, body: m.body, at: m.created_at }));
+  if (!closeEmail.shouldSend(t.from_email, msgs, t.copy_sent_at)) return false;
+  await pool.query(`UPDATE tickets SET copy_sent_at=NOW() WHERE id=$1`, [id]);
+  await sendMail({ to: t.from_email, subject: 'Your conversation with Kronara support',
+    html: closeEmail.transcriptHtml({ brand: 'Kronara support', name: t.from_name, msgs,
+      footer: 'Need anything else? Ask Kora in your app and tap "Talk to a human".' }) });
+  return true;
+}
 
 // Delete ticket
 app.delete('/api/tickets/:id', requireAdmin, async (req, res) => {

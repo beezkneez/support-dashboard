@@ -1524,7 +1524,13 @@ async function sendNote(ticketId) {
 async function updateTicket(id, field, value) {
   const r = await api('PATCH', `/api/tickets/${id}`, { [field]: value });
   // Resolved or closed: done with it, so back to the list (Jud, 2026-11-25).
-  if (r && r.ok !== false && field === 'status' && (value === 'resolved' || value === 'closed')) showPage('tickets');
+  if (r && r.ok !== false && field === 'status' && (value === 'resolved' || value === 'closed')) {
+    showPage('tickets');
+    // They were emailed a copy of the conversation (lib/closeEmail.js).
+    if (r.emailed) { const n = document.createElement('div'); n.className = 'lc-note'; n.setAttribute('role', 'status');
+      n.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 16px;z-index:999;box-shadow:0 8px 24px rgba(0,0,0,.18);';
+      n.textContent = 'Done. They were emailed a copy of the conversation.'; document.body.appendChild(n); setTimeout(() => n.remove(), 4000); }
+  }
 }
 
 async function deleteTicket(id) {
@@ -2436,7 +2442,7 @@ async function kkAct_(act) {
   if (!KK.open) return;
   const r = await api('POST', '/api/kicket/' + encodeURIComponent(KK.open) + '/' + act).catch(() => null);
   if (!r || !r.ok) { const m = document.getElementById('kkMsg'); if (m) m.innerHTML = '<span style="color:var(--danger)">' + esc((r && r.reason) || 'That didn\'t work. Try again.') + '</span>'; return; }
-  if (act === 'close') { KK.open = null; kkStop_(); kkStart_(); document.getElementById('kkChat').innerHTML = '<p class="lc-note">Closed. It\'s on the Closed tab, and opens again if they write.</p>'; }
+  if (act === 'close') { KK.open = null; kkStop_(); kkStart_(); document.getElementById('kkChat').innerHTML = '<p class="lc-note">Closed. ' + (r.emailed ? 'They\'ve been emailed a copy of the conversation. ' : '') + 'It\'s on the Closed tab, and opens again if they write.</p>'; }
   else kkOpen_(KK.open);
   kkLoad_();
 }
