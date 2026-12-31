@@ -2360,6 +2360,10 @@ async function sendPush(subs, payload) {
 // message notifications through here, because this is where each person's
 // phones are enrolled ("My phone alerts"). Server to server, bridge secret
 // only. Goes to the named people only, each of whom can switch it off.
+// Agent photos (Jud, 2026-12-31): the dashboard sends everyone's name, title
+// and photo; support chats and replies show them. lib/agentProfiles.js.
+require('./lib/agentProfiles').mount(app, { pool, bridgeTokenOk, requireAdmin });
+
 app.post('/api/push/team-chat', async (req, res) => {
   if (!bridgeTokenOk(req.headers['x-bridge-token'])) return res.status(401).json({ ok: false, reason: 'Invalid bridge token' });
   const b = req.body || {};

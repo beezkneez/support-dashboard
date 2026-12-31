@@ -188,6 +188,10 @@
   .msg-bubble .msg-header .sender { font-weight: 600; }
   .msg-bubble .msg-header .sender.admin-sender { color: var(--accent); }
   .msg-bubble .msg-header .time { color: var(--muted); }
+  .msg-bubble .msg-header .sender { display: inline-flex; align-items: center; gap: 7px; }
+  .agent-av { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; overflow: hidden; vertical-align: middle; }
+  .agent-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .agent-ini { background: var(--accent-light); color: var(--accent-ink); font-weight: 700; }
   .msg-bubble .msg-body { white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
   .msg-bubble .msg-source { font-size: 11px; color: var(--muted); margin-top: 8px; }
 
@@ -834,6 +838,7 @@ async function checkAuth() {
     document.getElementById('appView').classList.remove('hidden');
     document.getElementById('adminName').textContent = r.admin.name || 'Admin';
     document.getElementById('adminEmail').textContent = r.admin.email;
+    loadAgents_();
     loadDashboard();
     loadApps();
     if (EMBED) showPage((location.hash || '').slice(1) || 'dashboard');
@@ -895,6 +900,7 @@ async function doLogin() {
     document.getElementById('appView').classList.remove('hidden');
     document.getElementById('adminName').textContent = r.admin.name || 'Admin';
     document.getElementById('adminEmail').textContent = r.admin.email;
+    loadAgents_();
     loadDashboard();
     loadApps();
     refreshUptimeBadge_(); refreshKoraBadge_();
@@ -1320,7 +1326,7 @@ async function openTicket(id) {
         return `
         <div class="msg-bubble ${m.sender_type}">
           <div class="msg-header">
-            <span class="sender ${m.sender_type === 'admin' ? 'admin-sender' : ''}">${esc(m.sender_name || m.sender_email || m.sender_type)}</span>
+            <span class="sender ${m.sender_type === 'admin' ? 'admin-sender' : ''}">${m.sender_type === 'admin' ? agentFace_(m.sender_email, m.sender_name, 22) : ''}${esc(m.sender_name || m.sender_email || m.sender_type)}</span>
             <span class="time">${new Date(m.created_at).toLocaleString()}</span>
           </div>
           <div class="msg-body">${esc(m.body)}</div>
@@ -1936,11 +1942,31 @@ async function loadLiveChats_() {
       '<div class="last">' + esc(String(last).replace(/\s+/g, ' ').slice(0, 140)) + '</div></div>';
   }).join('');
 }
+// Agent photos (Jud, 2026-12-31): each Kronara person's photo from their
+// profile on the dashboard (lib/agentProfiles.js keeps the copy), else their
+// initials. Loaded once when signed in, again every ten minutes.
+let AGENTS = {};
+async function loadAgents_() {
+  const r = await api('GET', '/api/agent-profiles');
+  if (r && r.ok) AGENTS = r.agents || {};
+}
+setInterval(() => { if (STATE.admin) loadAgents_(); }, 10 * 60 * 1000);
+function agentFace_(email, name, size) {
+  const a = AGENTS[String(email || '').toLowerCase()] || null;
+  const nm = (a && a.name) || name || email || '';
+  const w = String(nm).trim().split(/\s+/).filter(Boolean);
+  const ini = w.length ? ((w[0][0] || '') + (w.length > 1 ? w[w.length - 1][0] : (w[0][1] || ''))).toUpperCase() : '?';
+  const s = size || 24;
+  const st = 'width:' + s + 'px;height:' + s + 'px;font-size:' + Math.round(s * 0.42) + 'px;';
+  return a && a.photo
+    ? '<span class="agent-av" style="' + st + '"><img src="' + esc(a.photo) + '" alt=""></span>'
+    : '<span class="agent-av agent-ini" style="' + st + '" aria-hidden="true">' + esc(ini) + '</span>';
+}
 function lcBubble_(m) {
   const mine = m.sender_type === 'admin';
   const shots = (m.image_urls && m.image_urls.length) ? m.image_urls : (m.image_url ? [m.image_url] : []);
   return '<div class="msg-bubble ' + (mine ? 'admin' : 'user') + '"><div class="msg-header"><span class="sender' + (mine ? ' admin-sender' : '') + '">' +
-    esc(m.sender_name || (mine ? 'Support' : 'Staff')) + '</span><span class="time">' + new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span></div>' +
+    (mine ? agentFace_(m.sender_email, m.sender_name, 22) : '') + esc(m.sender_name || (mine ? 'Support' : 'Staff')) + '</span><span class="time">' + new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span></div>' +
     '<div class="msg-body">' + esc(m.body) + '</div>' +
     shots.map(u => '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="screenshot" style="max-width:100%;max-height:240px;border-radius:6px;margin-top:8px;"></a>').join('') + '</div>';
 }
@@ -2395,7 +2421,7 @@ async function openRequest(id) {
         return `
         <div class="msg-bubble ${m.sender_type}">
           <div class="msg-header">
-            <span class="sender ${m.sender_type === 'admin' ? 'admin-sender' : ''}">${esc(m.sender_name || m.sender_email || m.sender_type)}</span>
+            <span class="sender ${m.sender_type === 'admin' ? 'admin-sender' : ''}">${m.sender_type === 'admin' ? agentFace_(m.sender_email, m.sender_name, 22) : ''}${esc(m.sender_name || m.sender_email || m.sender_type)}</span>
             <span class="time">${new Date(m.created_at).toLocaleString()}</span>
           </div>
           <div class="msg-body">${esc(m.body)}</div>
