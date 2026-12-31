@@ -466,6 +466,8 @@ async function initDB() {
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_kora BOOLEAN DEFAULT TRUE`).catch(()=>{});
     // Team chat on the Kronara dashboard (2026-12-29): its own switch.
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_chat BOOLEAN DEFAULT TRUE`).catch(()=>{});
+    // Dashboard Reminders have their own switch (Jud, 2026-12-31).
+    await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_reminders BOOLEAN DEFAULT TRUE`).catch(()=>{});
     // Passing a ticket to a teammate (Jud, 2026-12-24): who it is with, and
     // their own switch for the push that says so.
     await client.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS push_assigned BOOLEAN DEFAULT TRUE`).catch(()=>{});
@@ -2372,7 +2374,7 @@ app.post('/api/push/team-chat', async (req, res) => {
   try {
     const subs = (await pool.query(
       `SELECT s.* FROM push_subscriptions s JOIN admin_users a ON a.id = s.admin_id
-        WHERE LOWER(a.email) = ANY($1::text[]) AND COALESCE(a.push_chat, TRUE) = TRUE`, [emails])).rows;
+        WHERE LOWER(a.email) = ANY($1::text[]) AND ${tab === 'reminders' ? 'COALESCE(a.push_reminders, TRUE) = TRUE' : 'COALESCE(a.push_chat, TRUE) = TRUE'}`, [emails])).rows;
     await sendPush(subs, { title: String(b.title).slice(0, 100), body: String(b.body || '').slice(0, 180), url: '/', category: 'chat', convo, tab });
     res.json({ ok: true, sent: subs.length });
   } catch (e) {
@@ -2434,6 +2436,7 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
               COALESCE(push_uptime,TRUE) AS push_uptime,
               COALESCE(push_kora,TRUE) AS push_kora,
               COALESCE(push_chat,TRUE) AS push_chat,
+              COALESCE(push_reminders,TRUE) AS push_reminders,
               COALESCE(push_assigned,TRUE) AS push_assigned,
               COALESCE(push_new_feature_request,TRUE) AS push_new_feature_request,
               COALESCE(push_inbox_off,FALSE) AS push_inbox_off,
@@ -2450,7 +2453,7 @@ app.get('/api/push/devices', requireAdmin, async (req, res) => {
 // new ticket but not an email, or both, or neither while you are away.
 app.post('/api/push/prefs', requireAdmin, async (req, res) => {
   try {
-    const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'push_assigned', 'email_new_ticket', 'push_chat',
+    const allowed = ['push_new_ticket', 'push_user_reply', 'push_uptime', 'push_kora', 'push_assigned', 'email_new_ticket', 'push_chat', 'push_reminders',
                      'push_new_feature_request', 'push_inbox_off', 'email_assigned'];
     const sets = [], vals = [];
     for (const k of allowed) {

@@ -3135,6 +3135,7 @@ async function loadPushSettings() {
     (canSee('uptime') ? row('push_uptime', 'Push me when a site goes down', 'And again when it is back up. Same moments as the uptime emails.') : '') +
     (canSee('korahealth') ? row('push_kora', 'Push me when Kora needs attention', 'New thumbs-down answers, or help topics that went out of date. Checked daily at 5pm, with a weekly reminder while topics stay out of date.') : '') +
     row('push_chat', 'Push me for team chat messages', 'New messages in General, your groups and direct messages on the Kronara dashboard.') +
+    row('push_reminders', 'Push me for my reminders', 'At the time you set on a reminder in Reminders on the Kronara dashboard.') +
     (canSee('tickets') ? row('push_assigned', 'Push me when a ticket is passed to me', 'When a teammate assigns you a ticket in the Inbox. Stays on with all inbox alerts off.') : '') +
     (canSee('tickets') ? optRow('email_assigned', 'Email me when a ticket is passed to me', 'Off unless you turn it on.') : '') +
     inboxRow('email_new_ticket', 'Email me as well', 'Independent of push. Off means push only.') +

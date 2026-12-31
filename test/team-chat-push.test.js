@@ -14,6 +14,8 @@ ok(route.includes("category: 'chat', convo"), 'tells the phone which conversatio
 ok(/ADD COLUMN IF NOT EXISTS push_chat BOOLEAN DEFAULT TRUE/.test(srv), 'each person has a switch');
 ok(/const allowed = \[[^\]]*'push_chat'/.test(srv) && srv.includes('COALESCE(push_chat,TRUE) AS push_chat'), 'the switch can be read and saved');
 ok(pg.includes("row('push_chat'"), 'My phone alerts has the switch');
+ok(/ADD COLUMN IF NOT EXISTS push_reminders BOOLEAN DEFAULT TRUE/.test(srv) && route.includes("tab === 'reminders' ? 'COALESCE(a.push_reminders, TRUE) = TRUE'"), 'reminders follow their own switch');
+ok(/const allowed = \[[^\]]*'push_reminders'/.test(srv) && srv.includes('COALESCE(push_reminders,TRUE) AS push_reminders') && pg.includes("row('push_reminders'"), 'the reminders switch can be read, saved and seen');
 // The service worker: where a tap lands.
 function sw(scope) {
   const ctx = { self: { registration: { scope }, addEventListener() {} }, caches: {}, clients: {}, URL };
