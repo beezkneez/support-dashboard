@@ -1,4 +1,4 @@
-const CACHE_NAME = 'supporthub-v3';
+const CACHE_NAME = 'supporthub-v4';
 // Relative to where this worker lives: / on support.kronara.app, /support/ on
 // dashboard.kronara.app.
 const SCOPE = self.registration.scope;
@@ -68,10 +68,20 @@ self.addEventListener('notificationclick', e => {
       // Only a whole window, never the support frame inside the Kronara
       // dashboard: sending that frame to '/' loaded the dashboard inside
       // itself (Jud 2026-12-23).
-      const top = list.filter(c => c.frameType !== 'nested' && 'focus' in c);
-      const c = top.find(x => new URL(x.url).pathname === new URL(url, self.location.origin).pathname) || top[0];
-      if (c) { if ('navigate' in c) c.navigate(url).catch(() => {}); return c.focus(); }
-      return clients.openWindow(url);
+      // Same origin as where the tap goes only: a dashboard link from
+      // support.kronara.app opens the dashboard, it doesn't take over the
+      // support window.
+      const target = new URL(url, self.location.origin);
+      const top = list.filter(c => c.frameType !== 'nested' && 'focus' in c && new URL(c.url).origin === target.origin);
+      const c = top.find(x => new URL(x.url).pathname === target.pathname) || top[0];
+      if (!c) return clients.openWindow(target.href);
+      // The dashboard window belongs to the dashboard's own worker, so
+      // navigate() from this one fails there (a tap did nothing, Jud
+      // 2026-12-31). Tell the page to go there itself (the dashboard listens
+      // for kronara-open), and navigate too where this worker controls it.
+      try { c.postMessage({ type: 'kronara-open', url: target.href }); } catch (_) {}
+      if ('navigate' in c) c.navigate(target.href).catch(() => {});
+      return c.focus();
     })
   );
 });
