@@ -33,4 +33,14 @@ assert.ok(/if \(before && done\(status\) && !done\(before\.status\)\) emailed = 
 assert.ok(/t\.destination && t\.destination !== 'kronara'\) \|\| t\.forwarded_at/.test(s), 'a studio\'s own customer is never emailed by us');
 const h = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 assert.ok(/They were emailed a copy of the conversation/.test(h) && /emailed a copy of the conversation\. ' : ''\)/.test(h), 'support is told');
+// Kicket emails carry the Kicket logo (a PNG this desk serves); Kronara keeps its name.
+const ks = require('../lib/kicketSupport');
+assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'kicket-email-logo.png')), 'the logo file ships');
+assert.ok(/^https:\/\/.+\/kicket-email-logo\.png$/.test(ks.KICKET_LOGO.src), 'logo is an https link');
+const kk = ce.transcriptHtml({ brand: 'Kicket support', logo: ks.KICKET_LOGO, name: 'Sam', msgs: [{ agent: true, who: 'Jud', body: 'Hi', at: new Date() }] });
+assert.ok(kk.includes('<img src="' + ks.KICKET_LOGO.src + '"') && kk.includes('alt="Kicket"'), 'Kicket copy shows the logo');
+assert.ok(ks.emailHtml({ name: 'Sam', kind: 'visitor' }, [{ sender_name: 'Jud', body: 'Hi' }]).includes('kicket-email-logo.png'), 'Kicket reply email shows the logo');
+const kr = ce.transcriptHtml({ brand: 'Kronara support', name: 'Sam', msgs: [] });
+assert.ok(!kr.includes('<img') && kr.includes('>Kronara support</div>'), 'Kronara copy keeps its name, no Kicket logo');
+assert.ok(!ce.headerHtml({ brand: 'X', logo: { src: 'javascript:alert(1)' } }).includes('<img'), 'only an https logo');
 console.log('close-email: ok');
